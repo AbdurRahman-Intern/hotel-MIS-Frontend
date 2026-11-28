@@ -9,10 +9,10 @@ import { toast } from 'sonner'
 import { CheckCircle2, AlertTriangle, ArrowLeft, Copy, Info, Plus } from 'lucide-react'
 import { bookingService, type BookingInput } from '@/services/bookings.service'
 import { AppError } from '@/lib/axios'
-import { useBookings, useHalls, useInvalidate, useMenus } from '@/hooks/queries'
+import { useBookings, useHalls, useInvalidate, useItems, useMenus } from '@/hooks/queries'
 import { useFormat } from '@/hooks/useFormat'
 import { useAuth } from '@/stores/auth.store'
-import { calcBookingTotals } from '@/lib/domain'
+import { buildRequisition, calcBookingTotals, localToday, menuCost } from '@/lib/domain'
 import { Button, DirIcon, ErrorState, Field, Input, PageHeader, QueryBoundary, SectionCard, Select, Textarea, Card } from '@/components/ui'
 import { MenuFormModal } from '@/features/menus/MenuFormModal'
 import type { BookingStatus, Menu } from '@/types'
@@ -57,6 +57,12 @@ export function BookingForm() {
   const safe = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
   const totals = calcBookingTotals({ guestCount: safe(w.guestCount), foodPricePerPerson: safe(w.foodPricePerPerson), photographyPrice: safe(w.photographyPrice), decorationPrice: safe(w.decorationPrice), serviceCharge: safe(w.serviceCharge), otherCharges: safe(w.otherCharges), discount: safe(w.discount), advancePaid: safe(w.advancePaid), payments: existing.data?.payments })
   const menu = menus.data?.find((m) => m.id === w.menuId)
+  const stockItems = useItems()
+  // Food cost at today's stock prices = guests x (recipe cost per person). Profit = what the client pays - that cost.
+  const stockCost = menu ? safe(w.guestCount) * menuCost(menu.ingredients, stockItems.data ?? []) : 0
+  const estProfit = totals.estimatedTotal - stockCost
+  // The exact items that will be taken from stock for this menu and guest count.
+  const reqLines = menu ? buildRequisition(menu, safe(w.guestCount), stockItems.data ?? []) : []
   // Menu dialog opened from this form: a brand-new menu, or a copy customised for this customer.
   const [menuDlg, setMenuDlg] = useState<{ nonce: number; custom: boolean } | null>(null)
   // A menu saved from the dialog is selected as soon as it shows up in the menu list (the list refetches first).
@@ -80,21 +86,30 @@ export function BookingForm() {
       return editing ? bookingService.updateBooking(id!, input) : bookingService.createBooking(input)
     },
     onSuccess: async (b, v) => {
-      await invalidate('bookings')
+      await invalidate('bookings', 'booking', 'items', 'movements')
       toast.success(t(editing ? 'bookings.updated' : v.status === 'draft' ? 'bookings.draftSaved' : 'bookings.created'))
+      // The stock for the menu is taken automatically; tell the user what happened.
+      if (b.requisition?.status === 'issued') toast.info(t('profit.stockTaken'))
+      else if (b.requisition?.status === 'shortage') toast.warning(t('profit.stockShortage', { list: b.requisition.shortages.map((x) => `${x.name} (${x.required} ${x.unit})`).join(', ') }))
       navigate(goHawala.current ? `/hotel/bookings/${b.id}/hawala` : `/hotel/bookings/${b.id}`)
     },
     onError: (e) => {
       if (e instanceof AppError && e.message === 'hall_taken') setError('hallName', { message: 'validation.hallTaken' })
+      else if (e instanceof AppError && e.message === 'past_date') setError('eventDate', { message: 'validation.pastDate' })
       else toast.error(t('errors.generic'))
     },
   })
   const goHawala = useRef(false)
-  const submit = (status: BookingStatus, hawala = false) => handleSubmit((v) => { goHawala.current = hawala; m.mutate({ ...v, status }) })()
+  // No booking in the past. When EDITING an old booking, its own date stays allowed (only a changed date is checked).
+  const pastDate = (d?: string) => !!d && d < localToday() && !(editing && existing.data?.eventDate === d)
+  const submit = (status: BookingStatus, hawala = false) => handleSubmit((v) => {
+    if (pastDate(v.eventDate)) { setError('eventDate', { message: 'validation.pastDate' }); return }
+    if (avail.data === false) { setError('hallName', { message: 'validation.hallTaken' }); return }
+    goHawala.current = hawala; m.mutate({ ...v, status }) })()
 
-  const field = (name: keyof Values, label: string, required = true, extra?: { number?: boolean; hint?: string }) => (
+  const field = (name: keyof Values, label: string, required = true, extra?: { number?: boolean; hint?: string; date?: boolean; min?: string }) => (
     <Field label={label} required={required} error={errors[name]?.message as string | undefined} hint={extra?.hint}>
-      <Input type={extra?.number ? 'number' : 'text'} min={extra?.number ? 0 : undefined} step={extra?.number ? 'any' : undefined} {...register(name, extra?.number ? { valueAsNumber: true } : undefined)} />
+      <Input type={extra?.number ? 'number' : extra?.date ? 'date' : 'text'} min={extra?.number ? 0 : extra?.min} step={extra?.number ? 'any' : undefined} {...register(name, extra?.number ? { valueAsNumber: true } : undefined)} />
     </Field>
   )
 
@@ -118,7 +133,7 @@ export function BookingForm() {
               <div className="space-y-3.5">
                 {field('clientName', t('bookings.clientName'))}
                 <Field label={t('bookings.clientPhone')} required error={errors.clientPhone?.message}><Input dir="ltr" placeholder="+93 700 123 456" {...register('clientPhone')} /></Field>
-                {field('eventDate', t('bookings.eventDate'))}
+                {field('eventDate', t('bookings.eventDate'), true, { date: true, min: editing && existing.data && existing.data.eventDate < localToday() ? undefined : localToday() })}
                 <Field label={t('bookings.eventTime')} required>
                   <div className="grid grid-cols-2 gap-2">
                     {(['Day', 'Night'] as const).map((s) => (
@@ -176,6 +191,21 @@ export function BookingForm() {
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.estimatedTotal')}</dt><dd className="font-semibold">{money(totals.estimatedTotal)}</dd></div>
                   <div className="flex justify-between text-red-600"><dt>{t('bookings.advancePaid')}</dt><dd>- {money(totals.received)}</dd></div>
                 </dl>
+                {menu && reqLines.length > 0 && (
+                  <div className="mt-3 border-t border-line pt-3" data-testid="stock-preview">
+                    <p className="mb-1 text-sm font-semibold">{t('profit.itemsFromStock')}</p>
+                    <ul className="space-y-0.5 text-xs">
+                      {reqLines.map((l) => (
+                        <li key={l.item.id} className={`flex justify-between gap-2 ${l.status === 'low' ? 'text-red-600' : ''}`}>
+                          <span>{l.item.name} · {l.required} {l.item.unit}{l.status === 'low' ? ` (${t('profit.short')} ${l.shortfall})` : ''}</span><span>{money(l.cost)}</span>
+                        </li>))}
+                    </ul>
+                  </div>)}
+                {menu && (
+                  <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
+                    <div className="flex justify-between"><dt className="text-muted">{t('bookings.stockCost')}</dt><dd>- {money(stockCost)}</dd></div>
+                    <div className={`flex justify-between font-semibold ${estProfit < 0 ? 'text-red-600' : 'text-emerald-600'}`}><dt>{estProfit < 0 ? t('bookings.estLoss') : t('bookings.estProfit')}</dt><dd>{money(Math.abs(estProfit))}</dd></div>
+                  </dl>)}
                 <div className="mt-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3"><span className="text-sm font-semibold">{t('bookings.remaining')}</span><span className="text-xl font-bold text-brand-700">{money(totals.remaining)}</span></div>
                 <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-900">{t('bookings.stockNote')}</p>
               </SectionCard>

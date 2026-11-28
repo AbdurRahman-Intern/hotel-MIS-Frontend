@@ -6,8 +6,8 @@ import { toast } from 'sonner'
 import { CalendarDays, ClipboardList, Pencil, Phone, Printer, Plus, User, XCircle } from 'lucide-react'
 import { bookingService } from '@/services/bookings.service'
 import { useFormat } from '@/hooks/useFormat'
-import { useInvalidate, useMenus } from '@/hooks/queries'
-import { calcBookingTotals } from '@/lib/domain'
+import { useInvalidate, useItems, useMenus, useMovements } from '@/hooks/queries'
+import { bookingFoodCost, calcBookingTotals } from '@/lib/domain'
 import { Button, ConfirmDialog, Field, Input, LinkButton, Modal, StatusBadge } from '@/components/ui'
 import type { Booking } from '@/types'
 
@@ -18,7 +18,7 @@ function Row({ k, v, strong }: { k: string; v: React.ReactNode; strong?: boolean
 export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking; onChanged?: () => void }) {
   const { t } = useTranslation()
   const { money, num, date } = useFormat()
-  const menus = useMenus()
+  const menus = useMenus(); const stockItems = useItems(); const moves = useMovements()
   const invalidate = useInvalidate()
   const [payOpen, setPayOpen] = useState(false)
   const [amount, setAmount] = useState('')
@@ -26,6 +26,8 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   const totals = calcBookingTotals(b)
   const menu = menus.data?.find((m) => m.id === b.menuId)
   const canceled = b.status === 'cancelled'
+  const food = bookingFoodCost(b, menus.data ?? [], stockItems.data ?? [], moves.data ?? [])
+  const left = totals.estimatedTotal - food.cost
 
   const payM = useMutation({
     mutationFn: () => bookingService.addPayment(b.id, Number(amount), new Date().toISOString().slice(0, 10)),
@@ -33,7 +35,7 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   })
   const cancelM = useMutation({
     mutationFn: () => bookingService.cancelBooking(b.id),
-    onSuccess: async () => { await invalidate('bookings'); toast.success(t('bookings.cancelled')); setCancelOpen(false); onChanged?.() },
+    onSuccess: async () => { await invalidate('bookings', 'items', 'movements'); toast.success(t('bookings.cancelled')); setCancelOpen(false); onChanged?.() },
   })
   const payValid = Number(amount) > 0 && Number(amount) <= totals.remaining
 
@@ -74,6 +76,14 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
         <Row k={t('bookings.remaining')} v={<span className={totals.remaining > 0 ? 'text-red-600' : 'text-emerald-600'}>{money(totals.remaining)}</span>} strong />
         <p className="mt-2 text-[11px] text-muted">{t('bookings.estimateNote')}</p>
       </div>
+      {!canceled && b.menuId && (
+        <div className="rounded-lg border border-line p-3" data-testid="booking-food">
+          <p className="mb-1 text-sm font-semibold">{t('profit.perBookingShort')}</p>
+          <Row k={t('profit.bookingValue')} v={money(totals.estimatedTotal)} />
+          <Row k={`− ${t('profit.foodServed')}${food.issued ? '' : ' *'}`} v={money(food.cost)} />
+          <Row k={t('profit.remaining')} v={<span className={left < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(left)}</span>} strong />
+          {!food.issued && <p className="mt-1 text-[11px] text-muted">* {t('profit.estimateHint')}</p>}
+        </div>)}
       {b.notes && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{b.notes}</p>}
       <div className="no-print flex flex-wrap gap-2">
         {!canceled && <LinkButton to={`/hotel/bookings/${b.id}/edit`} variant="secondary"><Pencil className="size-4" />{t('common.edit')}</LinkButton>}

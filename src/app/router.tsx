@@ -21,6 +21,7 @@ import { LoansPage } from '@/features/loans/LoansPage'
 import { ExpenseForm, ExpensesPage } from '@/features/expenses/ExpensePages'
 import { IncomePage } from '@/features/income/IncomePage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
+import { ProfitLossPage } from '@/features/reports/ProfitLossPage'
 import { HotelSettingsPage } from '@/features/settings/HotelSettingsPage'
 import { WebsitePage } from '@/features/website/WebsitePage'
 import { HallsPage } from '@/features/catalog/CatalogPages'
@@ -88,6 +89,7 @@ export const router = createBrowserRouter([
         { path: 'expenses', element: <ExpensesPage /> },
         { path: 'expenses/new', element: <ExpenseForm /> },
         { path: 'expenses/:id/edit', element: <ExpenseForm /> },
+        { path: 'profit-loss', element: <ProfitLossPage /> },
         { path: 'reports', element: <ReportsPage /> },
         { path: 'website', element: <WebsitePage /> },
         { path: 'settings', element: <HotelSettingsPage /> },

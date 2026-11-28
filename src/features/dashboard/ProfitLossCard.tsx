@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Bar, BarChart, CartesianGrid, Cell, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Link } from 'react-router-dom'
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { useFormat } from '@/hooks/useFormat'
 import { shortMonth } from '@/lib/formatters'
 import { cn } from '@/lib/cn'
+import { categoryLabel } from '@/features/expenses/ExpensePages'
 import { SectionCard, Select } from '@/components/ui'
 import type { DashboardStatistics } from '@/types'
 
 /**
  * ProfitLossCard  -  the hotel's profit or loss, monthly or yearly.
  *
- *   profit = income (cash from bookings + external income) - expenses - salaries paid - stock purchases
+ *   profit = booking value - food served from stock (per booking) + external income - expenses - salaries paid
  *   A negative number is a LOSS and is shown in red.
  *
  * The numbers come from the server (`monthly` rows of the dashboard). This component only picks which
@@ -27,8 +29,12 @@ export function ProfitLossCard({ d, year }: { d: DashboardStatistics; year: numb
   const rows = d.monthly.map((m, i) => ({ ...m, label: shortMonth(i, lang) }))
   const row = rows[monthIndex] ?? rows[0]
   const shown = mode === 'year'
-    ? { income: d.yearIncome, expenses: d.yearExpenses, salaries: d.yearSalaries, stock: d.yearStock, profit: d.yearProfit }
-    : { income: row.income, expenses: row.expenses, salaries: row.salaries, stock: row.stock, profit: row.profit }
+    ? { revenue: d.yearBookingRevenue, food: d.yearFoodCost, external: d.yearExternalIncome, expenses: d.yearExpenses, salaries: d.yearSalaries, profit: d.yearProfit }
+    : { revenue: row.bookingRevenue, food: row.foodCost, external: row.externalIncome, expenses: row.expenses, salaries: row.salaries, profit: row.profit }
+  // Expenses split by category for the chosen month, or added up over the year.
+  const breakdown = new Map<string, number>()
+  ;(mode === 'year' ? rows : [row]).forEach((r) => Object.entries(r.expenseBreakdown ?? {}).forEach(([c, v]) => breakdown.set(c, (breakdown.get(c) ?? 0) + v)))
+  const parts = [...breakdown.entries()].sort((a, b) => b[1] - a[1])
   const loss = shown.profit < 0
   const title = mode === 'year' ? t('profit.forYear', { year }) : t('profit.forMonth', { month: row.label, year })
 
@@ -61,12 +67,16 @@ export function ProfitLossCard({ d, year }: { d: DashboardStatistics; year: numb
             <div><p className="text-xs font-semibold uppercase">{loss ? t('profit.loss') : t('profit.profit')}</p><p data-testid="profit-value" className="text-2xl font-bold">{money(Math.abs(shown.profit))}</p></div>
           </div>
           <dl className="mt-3 divide-y divide-line">
-            {line(t('profit.income'), shown.income, '+')}
+            {line(t('profit.bookingValue'), shown.revenue, '+')}
+            {line(t('profit.foodServed'), shown.food, '-')}
+            {line(t('profit.externalIncome'), shown.external, '+')}
             {line(t('profit.expenses'), shown.expenses, '-')}
+            {parts.map(([c, v]) => (
+              <div key={c} className="flex items-center justify-between py-1 ps-4 text-xs text-muted"><dt>{categoryLabel(t, c)}</dt><dd>{money(v)}</dd></div>))}
             {line(t('profit.salaries'), shown.salaries, '-')}
-            {line(t('profit.stock'), shown.stock, '-')}
           </dl>
           <p className="mt-2 text-xs text-muted">{t('profit.formula')}</p>
+          <Link to="/hotel/profit-loss" className="mt-2 inline-block text-sm font-medium text-brand-600 hover:underline">{t('profit.viewDetails')} →</Link>
         </div>
         <div dir="ltr" className="h-64"><ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows}>

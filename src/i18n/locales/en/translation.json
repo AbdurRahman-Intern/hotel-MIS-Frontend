@@ -78,7 +78,8 @@
     "salaryExists": "A salary record already exists for this employee and month",
     "slug": "Use lowercase letters, numbers and hyphens only",
     "slugTaken": "This slug is already used",
-    "emailTaken": "This email is already registered"
+    "emailTaken": "This email is already registered",
+    "pastDate": "Booking date can not be before today"
   },
   "auth": {
     "demoAdmin": "Super Admin",
@@ -133,7 +134,8 @@
     "settings": "Settings",
     "hotels": "Hotels",
     "users": "Users",
-    "plans": "Plans"
+    "plans": "Plans",
+    "profitLoss": "Profit & loss"
   },
   "status": {
     "draft": "Draft",
@@ -304,12 +306,15 @@
     "autoCalc": "Calculated automatically from the entered values",
     "foodCost": "Food cost",
     "subtotal": "Subtotal",
-    "stockNote": "Creating a booking does not deduct warehouse stock. Issue materials from the Hawala page when ready.",
+    "stockNote": "Stock for the menu is taken out automatically when the booking is saved (confirmed). If guests change, it is recalculated.",
     "saveDraft": "Save draft",
     "saveConfirm": "Create confirmed booking",
     "saveAndHawala": "Save & generate hawala",
     "calendarHint": "Monthly view of halls and events",
-    "notesPlaceholder": "Any special requests or notes…"
+    "notesPlaceholder": "Any special requests or notes…",
+    "stockCost": "Food cost from stock",
+    "estProfit": "Estimated profit",
+    "estLoss": "Estimated loss"
   },
   "hawala": {
     "title": "Hawala / warehouse requisition",
@@ -445,7 +450,9 @@
     "date": "Expense date",
     "payment": "Payment details",
     "reference": "Reference no.",
-    "save": "Save expense"
+    "save": "Save expense",
+    "categoryHint": "e.g. Rent, Photographer, Generator repair",
+    "categoryTip": "Pick a suggestion or type your own category."
   },
   "income": {
     "title": "External income",
@@ -802,7 +809,10 @@
     "customize": "Customize for this customer",
     "manage": "Manage menus",
     "noItems": "Add items in the warehouse first, then build the recipe.",
-    "customer": "customer"
+    "customer": "customer",
+    "priceTip": "You set the price yourself. It is never changed automatically.",
+    "lossWarning": "This price is lower than the food cost. Every guest loses {{amount}}.",
+    "atStockPrice": "at stock price"
   },
   "profit": {
     "title": "Profit / loss",
@@ -818,7 +828,46 @@
     "expenses": "Expenses",
     "salaries": "Salaries paid",
     "profitLoss": "Profit / loss",
-    "formula": "Profit = income − expenses − salaries − stock purchases. Stock issued from the warehouse is not counted again. Loan repayments and partner withdrawals are not counted.",
-    "stock": "Stock purchases"
+    "formula": "Profit = booking value − food served from stock (per booking) + external income − expenses − salaries. Buying stock is not a cost until it is served. Loan repayments and partner withdrawals are not counted.",
+    "stock": "Stock purchases",
+    "pageTitle": "Profit & loss",
+    "pageSubtitle": "The full calculation with every income and cost behind it.",
+    "year": "Year",
+    "howTitle": "How the result is calculated",
+    "bookingIncome": "Booking income (cash received)",
+    "bookingIncomeNote": "Bookings whose event is in this period. Only the money already received counts.",
+    "externalIncome": "External income",
+    "totalIncome": "Total income",
+    "totalCosts": "Total costs",
+    "booked": "Booked total",
+    "received": "Received",
+    "count": "Entries",
+    "expensesNote": "Grouped by the category you typed. Tap a category to see each entry.",
+    "salariesNote": "Net pay of salaries marked as paid.",
+    "stockNote": "Information only: stock bought into the warehouse (quantity × unit cost). It becomes a cost when served at a booking.",
+    "employee": "Employee",
+    "months": "Months paid",
+    "item": "Item",
+    "quantity": "Quantity",
+    "noRows": "Nothing in this period.",
+    "outstandingNote": "Still to collect on these bookings: {{amount}}. It is not counted until it is received.",
+    "viewDetails": "See full details",
+    "bookingValue": "Booking value",
+    "foodServed": "Food served from stock",
+    "bookingsProfit": "Profit of all bookings",
+    "remaining": "Remaining",
+    "perBooking": "Every booking: what is left after the food",
+    "perBookingNote": "Per booking: booking value − the stock items served to its guests (priced at stock cost) = what remains. The sum of all rows is the bookings profit.",
+    "guests": "Guests",
+    "estimateHint": "Estimate: the stock is not taken out yet (menu × guests × current stock price).",
+    "cashNote": "Cash received so far: {{received}}. Still to collect: {{outstanding}} (information only).",
+    "stockTaken": "Stock was deducted for this booking.",
+    "stockShortage": "Booking saved, but stock is not enough, so nothing was taken: {{list}}",
+    "itemsFromStock": "Items taken from stock",
+    "alreadyIssued": "Already issued from stock",
+    "required": "Needed",
+    "inStock": "In stock",
+    "short": "short",
+    "perBookingShort": "Booking: what remains"
   }
 }

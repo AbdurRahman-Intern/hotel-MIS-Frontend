@@ -4,24 +4,24 @@ import { useTranslation } from 'react-i18next'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Drumstick, FileText, Leaf, Printer, Send } from 'lucide-react'
-import { useBookings, useInvalidate, useItems, useMenus } from '@/hooks/queries'
-import { inventoryService } from '@/services/inventory.service'
+import { useBookings, useInvalidate, useItems, useMenus, useMovements } from '@/hooks/queries'
+import { bookingService } from '@/services/bookings.service'
 import { useFormat } from '@/hooks/useFormat'
-import { AppError } from '@/lib/axios'
 import { buildRequisition, isMeat, isVegetable, sum, type RequisitionLine } from '@/lib/domain'
 import { Button, ConfirmDialog, EmptyState, Field, Input, PageHeader, QueryBoundary, SectionCard, Select, StatusBadge, TableShell, Card } from '@/components/ui'
 
 /**
  * Warehouse requisition ("hawala"): ingredient needs are CALCULATED from menu recipe x guest count.
- * Calculating does NOT touch stock. Stock is only deducted when the user presses "Send to warehouse",
- * which creates stock-out movements through inventoryService.stockOut (negative stock is rejected).
+ * A confirmed booking with a menu already takes its stock automatically (see BookingController / requisition.service).
+ * This page shows what was taken and can still send it manually (idempotent: nothing is taken twice).
+ * "Extra guests" is a preview only; change the guest count on the booking to change the real stock-out.
  */
 export function HawalaPage() {
   const { id } = useParams()
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { money, num, date } = useFormat()
-  const bookings = useBookings(); const menus = useMenus(); const items = useItems()
+  const bookings = useBookings(); const menus = useMenus(); const items = useItems(); const moves = useMovements()
   const invalidate = useInvalidate()
   const [extra, setExtra] = useState(0)
   const [confirm, setConfirm] = useState(false)
@@ -35,12 +35,18 @@ export function HawalaPage() {
   const low = lines.filter((l) => l.status === 'low')
   const totalCost = sum(lines.map((l) => l.cost))
   const availability = lines.length ? Math.round(((lines.length - low.length) / lines.length) * 100) : 0
-  const issuable = lines.filter((l) => l.required > 0 && l.available >= l.required)
+  const issuedRows = (moves.data ?? []).filter((m) => m.type === 'out' && m.bookingId === booking?.id)
+  const issued = issuedRows.length > 0
+  const issuedCost = sum(issuedRows.map((m) => m.quantity * m.unitCost))
 
   const sendM = useMutation({
-    mutationFn: () => inventoryService.stockOut({ date: new Date().toISOString().slice(0, 10), reference: `${t('hawala.refPrefix')} ${booking!.reference}`, bookingId: booking!.id, lines: issuable.map((l) => ({ itemId: l.item.id, quantity: l.required })) }),
-    onSuccess: async () => { await invalidate('items', 'movements'); toast.success(t('hawala.sent', { count: issuable.length })); setConfirm(false) },
-    onError: (e) => toast.error(e instanceof AppError && e.message.startsWith('insufficient') ? t('inventory.insufficient', { item: e.message.split(':')[1] }) : e.message),
+    mutationFn: () => bookingService.issueRequisition(booking!.id),
+    onSuccess: async (r) => {
+      await invalidate('items', 'movements', 'bookings'); setConfirm(false)
+      if (r.status === 'shortage') toast.warning(t('profit.stockShortage', { list: r.shortages.map((x) => `${x.name} (${x.required} ${x.unit})`).join(', ') }))
+      else toast.success(t('profit.stockTaken'))
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : t('errors.generic')),
   })
 
   const group = (title: string, rows: RequisitionLine[], tone: string, Icon: typeof Drumstick) => (
@@ -56,7 +62,7 @@ export function HawalaPage() {
   return (
     <>
       <PageHeader title={t('hawala.title')} subtitle={t('hawala.subtitle')} breadcrumbs={[{ label: t('nav.bookings'), to: '/hotel/bookings' }, { label: t('nav.hawala') }]} />
-      <QueryBoundary queries={[bookings, menus, items]}>
+      <QueryBoundary queries={[bookings, menus, items, moves]}>
         <Card className="mb-5 p-4">
           <Field label={t('hawala.pickBooking')}>
             <Select value={id ?? ''} onChange={(e) => navigate(e.target.value ? `/hotel/bookings/${e.target.value}/hawala` : '/hotel/bookings/hawala')}>
@@ -76,7 +82,8 @@ export function HawalaPage() {
               action={<div className="no-print flex flex-wrap items-end gap-2">
                 <label className="text-xs text-muted">{t('hawala.extraGuests')}<Input type="number" min={0} value={extra} onChange={(e) => setExtra(Math.max(0, Number(e.target.value) || 0))} className="mt-1 w-28" /></label>
                 <Button variant="secondary" onClick={() => window.print()}><Printer className="size-4" />{t('common.print')}</Button>
-                <Button disabled={issuable.length === 0} onClick={() => setConfirm(true)}><Send className="size-4" />{t('hawala.send')}</Button></div>}>
+                <Button disabled={issued || lines.length === 0} onClick={() => setConfirm(true)}><Send className="size-4" />{t('hawala.send')}</Button></div>}>
+              {issued && <p className="mb-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" data-testid="hawala-issued">{t('profit.alreadyIssued')}: {money(issuedCost)}</p>}
               {lines.length === 0 ? <EmptyState title={t('hawala.noRecipe')} /> : (
                 <TableShell>
                   <thead><tr><th className="th">#</th><th className="th">{t('inventory.itemName')}</th><th className="th">{t('inventory.category')}</th><th className="th">{t('hawala.perPerson')}</th><th className="th">{t('hawala.required')}</th><th className="th">{t('inventory.unit')}</th><th className="th">{t('hawala.available')}</th><th className="th">{t('inventory.unitCost')}</th><th className="th">{t('hawala.totalCost')}</th><th className="th">{t('common.status')}</th></tr></thead>
@@ -102,7 +109,7 @@ export function HawalaPage() {
           </div>
         )}
       </QueryBoundary>
-      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} loading={sendM.isPending} tone="primary" title={t('hawala.send')} message={t('hawala.sendConfirm', { count: issuable.length, skipped: lines.length - issuable.length })} confirmLabel={t('hawala.send')} onConfirm={() => sendM.mutate()} />
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} loading={sendM.isPending} tone="primary" title={t('hawala.send')} message={t('hawala.sendConfirm', { count: lines.length, skipped: 0 })} confirmLabel={t('hawala.send')} onConfirm={() => sendM.mutate()} />
     </>
   )
 }

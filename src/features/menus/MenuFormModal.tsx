@@ -127,8 +127,14 @@ export function MenuFormModal({ open, onClose, menu, prefill, usedBy = 0, onSave
           {ingredientsError && <p className="mt-1 text-xs text-red-600">{t(ingredientsError)}</p>}
         </div>
 
+        <p className="-mb-2 text-xs text-muted">{t('menus.priceTip')}</p>
+        {price > 0 && margin < 0 && (
+          <div className="flex gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" /><span>{t('menus.lossWarning', { amount: money(-margin) })}</span>
+          </div>
+        )}
         <dl className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-sm">
-          <div><dt className="text-muted">{t('menus.costPerPerson')}</dt><dd className="font-semibold">{money(cost)}</dd></div>
+          <div><dt className="text-muted">{t('menus.costPerPerson')} <span className="text-xs">({t('menus.atStockPrice')})</span></dt><dd className="font-semibold">{money(cost)}</dd></div>
           <div><dt className="text-muted">{t('menus.margin')}</dt><dd className={margin < 0 ? 'font-semibold text-red-600' : 'font-semibold text-emerald-600'}>{money(margin)}</dd></div>
         </dl>
       </form>

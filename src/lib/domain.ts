@@ -103,3 +103,26 @@ export function calcLoan(l: Loan): { repaid: number; outstanding: number; status
 export function menuCost(ingredients: { inventoryItemId: string; perPerson: number }[], items: { id: string; unitCost: number }[]) {
   return round2(sum(ingredients.map((g) => (items.find((i) => i.id === g.inventoryItemId)?.unitCost ?? 0) * (Number.isFinite(g.perPerson) ? g.perPerson : 0))))
 }
+
+// ---------- Dates ----------
+/** Today as YYYY-MM-DD in the user's own timezone (toISOString() would use UTC and can be a day off). */
+export function localToday(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// ---------- Food cost of a booking ----------
+/**
+ * Food cost of ONE booking = the menu items served to its guests, at the stock price.
+ *  - issued:  the stock-out rows linked to the booking (what was really taken out of the warehouse)
+ *  - otherwise: an ESTIMATE = recipe x guests x today's stock price   (issued = false)
+ * `remaining` of the booking = its total - food cost  (what is left; negative = a loss on this booking).
+ */
+export function bookingFoodCost(
+  b: Pick<Booking, 'id' | 'menuId' | 'guestCount'>, menus: Menu[], items: InventoryItem[], movements: StockMovement[],
+): { cost: number; issued: boolean } {
+  const out = movements.filter((m) => m.type === 'out' && m.bookingId === b.id)
+  if (out.length) return { cost: round2(sum(out.map((m) => m.quantity * m.unitCost))), issued: true }
+  const lines = buildRequisition(menus.find((m) => m.id === b.menuId), b.guestCount, items)
+  return { cost: round2(sum(lines.map((l) => l.cost))), issued: false }
+}

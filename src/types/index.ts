@@ -206,7 +206,8 @@ export interface Loan extends TenantOwned {
 }
 
 export type PaymentMethod = 'Cash' | 'Bank'
-export type ExpenseCategory = 'Utilities' | 'Fuel' | 'Gas' | 'Office Supplies' | 'Maintenance' | 'Internet' | 'Transport' | 'Rent' | 'Miscellaneous'
+/** Free text: the owner can type any category. The usual ones are only suggestions (see EXPENSE_CATEGORIES). */
+export type ExpenseCategory = string
 
 export interface Expense extends TenantOwned {
   date: string
@@ -253,12 +254,20 @@ export interface DashboardStatistics {
   yearIncome: number
   monthExpenses: number
   yearExpenses: number
-  /** Net salaries paid. Profit = income - expenses - salaries - stock purchases. A negative profit is a LOSS. */
+  /** Net salaries paid. Profit = booking value - food served from stock + external income - expenses - salaries. A negative profit is a LOSS. */
   monthSalaries: number
   yearSalaries: number
   /** Stock bought (stock-in): quantity x unit cost. */
+  /** Stock BOUGHT (information only: buying stock is not a cost until it is served at a booking). */
   monthStock: number
   yearStock: number
+  /** Booking values (what clients pay), food served from stock, and external income: the parts of the profit. */
+  monthBookingRevenue: number
+  yearBookingRevenue: number
+  monthFoodCost: number
+  yearFoodCost: number
+  monthExternalIncome: number
+  yearExternalIncome: number
   monthProfit: number
   yearProfit: number
   monthWeddings: number
@@ -268,7 +277,7 @@ export interface DashboardStatistics {
   stockValue: number
   totalEmployees: number
   salaryPaidThisMonth: number
-  monthly: { month: string; income: number; expenses: number; salaries: number; stock: number; profit: number; weddings: number }[]
+  monthly: { month: string; income: number; expenses: number; expenseBreakdown: Record<string, number>; salaries: number; stock: number; bookingRevenue: number; foodCost: number; externalIncome: number; profit: number; weddings: number }[]
   recentBookings: Booking[]
   lowStock: InventoryItem[]
   upcoming: Booking[]
@@ -277,4 +286,57 @@ export interface DashboardStatistics {
   pendingBookings: number
   upcomingGuests: number
   todayBookings: number
+}
+
+/** What happened to the warehouse when a booking was saved (the server or the demo does this automatically). */
+export interface RequisitionResult {
+  /** issued = items taken out of stock; shortage = not enough stock, nothing taken; draft/none = nothing to take */
+  status: 'issued' | 'shortage' | 'draft' | 'none'
+  shortages: { name: string; unit: string; required: number; available: number }[]
+}
+
+/**
+ * Detailed profit / loss for one month or one year (GET /reports/profit-loss).
+ *   per booking:   remaining = booking value - food served from stock (at stock price)
+ *   bookingsProfit = sum of what remains of every booking
+ *   profit         = bookingsProfit + external income - expenses - salaries     (negative = loss)
+ * Stock BOUGHT is shown for information only.
+ */
+export interface ProfitLossReport {
+  period: 'month' | 'year'
+  year: number
+  month: number | null
+  totals: {
+    bookingRevenue: number
+    foodCost: number
+    bookingsProfit: number
+    externalIncome: number
+    expenses: number
+    salaries: number
+    /** expenses + salaries */
+    costs: number
+    profit: number
+    isLoss: boolean
+    stockPurchased: number
+    /** Cash side, information only. */
+    received: number
+    outstanding: number
+  }
+  bookings: {
+    reference: string
+    clientName: string
+    eventDate: string
+    guests: number
+    bookedTotal: number
+    received: number
+    foodCost: number
+    /** false = the stock was not issued yet, so the food cost is an estimate */
+    foodIssued: boolean
+    foodItems: { item: string; unit: string; quantity: number; cost: number }[]
+    remaining: number
+  }[]
+  externalIncome: { source: string; count: number; amount: number }[]
+  expensesByCategory: { category: string; amount: number; entries: { date: string; description: string; amount: number }[] }[]
+  salaries: { employee: string; months: number; amount: number }[]
+  stockPurchases: { item: string; unit: string; quantity: number; amount: number }[]
 }
