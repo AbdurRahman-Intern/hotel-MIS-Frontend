@@ -869,5 +869,14 @@
     "inStock": "در گدام",
     "short": "کمبود",
     "perBookingShort": "بوکینگ: باقی‌مانده"
+  },
+  "calendar": {
+    "gregorian": "میلادی",
+    "shamsi": "شمسی",
+    "pickShamsi": "انتخاب به تاریخ شمسی",
+    "hidePicker": "پنهان",
+    "day": "روز",
+    "month": "ماه",
+    "year": "سال"
   }
 }

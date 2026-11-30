@@ -12,6 +12,7 @@ import { AppError } from '@/lib/axios'
 import { useBookings, useHalls, useInvalidate, useItems, useMenus } from '@/hooks/queries'
 import { useFormat } from '@/hooks/useFormat'
 import { useAuth } from '@/stores/auth.store'
+import { ShamsiDate } from '@/components/ShamsiDate'
 import { buildRequisition, calcBookingTotals, localToday, menuCost } from '@/lib/domain'
 import { Button, DirIcon, ErrorState, Field, Input, PageHeader, QueryBoundary, SectionCard, Select, Textarea, Card } from '@/components/ui'
 import { MenuFormModal } from '@/features/menus/MenuFormModal'
@@ -134,6 +135,7 @@ export function BookingForm() {
                 {field('clientName', t('bookings.clientName'))}
                 <Field label={t('bookings.clientPhone')} required error={errors.clientPhone?.message}><Input dir="ltr" placeholder="+93 700 123 456" {...register('clientPhone')} /></Field>
                 {field('eventDate', t('bookings.eventDate'), true, { date: true, min: editing && existing.data && existing.data.eventDate < localToday() ? undefined : localToday() })}
+                <ShamsiDate value={w.eventDate} onChange={(iso) => setValue('eventDate', iso, { shouldValidate: true, shouldDirty: true })} />
                 <Field label={t('bookings.eventTime')} required>
                   <div className="grid grid-cols-2 gap-2">
                     {(['Day', 'Night'] as const).map((s) => (

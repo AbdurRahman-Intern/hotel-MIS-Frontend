@@ -869,5 +869,14 @@
     "inStock": "In stock",
     "short": "short",
     "perBookingShort": "Booking: what remains"
+  },
+  "calendar": {
+    "gregorian": "Gregorian",
+    "shamsi": "Shamsi",
+    "pickShamsi": "Pick in Shamsi",
+    "hidePicker": "Hide",
+    "day": "Day",
+    "month": "Month",
+    "year": "Year"
   }
 }
