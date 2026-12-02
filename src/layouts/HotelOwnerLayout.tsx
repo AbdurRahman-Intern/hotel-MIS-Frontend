@@ -1,4 +1,4 @@
-import { Banknote, CalendarCheck, Globe, HandCoins, LayoutDashboard, Package, Receipt, Settings, FileBarChart, UserCog, Users, Wallet , Building2, UtensilsCrossed } from 'lucide-react'
+import { Banknote, CalendarCheck, Globe, HandCoins, LayoutDashboard, Package, Receipt, Settings, FileBarChart, Scale, UserCog, Users, Wallet , Building2, UtensilsCrossed } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { AppShell, type NavItem } from './AppShell'
 import { useOwnHotel } from '@/hooks/useOwnHotel'
@@ -13,6 +13,7 @@ const nav: NavItem[] = [
   { key: 'partners', to: '/hotel/partners', icon: UserCog },
   { key: 'income', to: '/hotel/income', icon: Banknote },
   { key: 'expenses', to: '/hotel/expenses', icon: Receipt },
+  { key: 'profitLoss', to: '/hotel/profit-loss', icon: Scale },
   { key: 'reports', to: '/hotel/reports', icon: FileBarChart },
   { key: 'website', to: '/hotel/website', icon: Globe },
   { key: 'settings', to: '/hotel/settings', icon: Settings },

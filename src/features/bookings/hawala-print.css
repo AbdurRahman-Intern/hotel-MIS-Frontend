@@ -1,0 +1,78 @@
+/* Only the dedicated requisition document is shown when printing. */
+@media screen {
+  .hawala-print-portal { display: none !important; }
+}
+
+@page { size: A4 portrait; margin: 12mm 13mm; }
+
+@media print {
+  body > *:not(.hawala-print-portal) { display: none !important; }
+  body > .hawala-print-portal {
+    display: block !important;
+    position: static !important;
+    visibility: visible !important;
+    width: auto !important;
+  }
+  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  .hawala-print-document {
+    font-family: Tahoma, Arial, sans-serif;
+    font-size: 10pt;
+    color: #17283e;
+    direction: rtl;
+    line-height: 1.65;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .hawala-print-topline {
+    display: flex; justify-content: space-between;
+    direction: ltr; font-size: 7.5pt; letter-spacing: 1.4px;
+    font-weight: 700; color: #5b6d84; border-bottom: 2px solid #183b5d;
+    padding-bottom: 7px;
+  }
+  .hawala-print-heading-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 16px; padding: 18px 0 15px;
+  }
+  .hawala-print-heading-row h1 { font-size: 22pt; margin: 0; color: #142e49; line-height: 1.25; }
+  .hawala-print-heading-row p { font-size: 9pt; margin: 6px 0 0; color: #62758a; letter-spacing: 1px; direction: ltr; text-align: right; }
+  .hawala-print-status { font-size: 8pt; font-weight: 700; padding: 7px 11px; border-radius: 3px; white-space: nowrap; }
+  .hawala-print-status.is-confirmed { color: #18603e; background: #e7f4ed; border: 1px solid #b2d8c0; }
+  .hawala-print-status.is-draft { color: #875b14; background: #fff3dd; border: 1px solid #e6c88c; }
+  .hawala-print-meta {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    border: 1px solid #d5dee8; border-radius: 5px; overflow: hidden;
+    margin-bottom: 22px;
+  }
+  .hawala-print-meta > div { padding: 9px 10px; border-left: 1px solid #d5dee8; border-bottom: 1px solid #d5dee8; min-width: 0; }
+  .hawala-print-meta > div:nth-child(4n) { border-left: 0; }
+  .hawala-print-meta > div:nth-last-child(-n+4) { border-bottom: 0; }
+  .hawala-print-meta small { display: block; color: #6b7b8b; font-size: 7.1pt; margin-bottom: 3px; }
+  .hawala-print-meta strong { display: block; font-size: 9pt; font-weight: 700; overflow-wrap: anywhere; }
+  .hawala-print-items h2 { font-size: 11pt; margin: 0 0 10px; }
+  .hawala-print-items table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .hawala-print-items thead { display: table-header-group; }
+  .hawala-print-items th {
+    background: #1d4264; color: #fff; text-align: right;
+    padding: 9px 8px; font-size: 8pt; font-weight: 700;
+  }
+  .hawala-print-items td { padding: 9px 8px; border-bottom: 1px solid #dce5ed; vertical-align: top; overflow-wrap: anywhere; }
+  .hawala-print-items tbody tr:nth-child(even) { background: #f3f6f9; }
+  .hawala-print-items tr { break-inside: avoid; page-break-inside: avoid; }
+  .hawala-print-items th:first-child { width: 6%; }
+  .hawala-print-items th:nth-child(2) { width: 36%; }
+  .hawala-print-items th:nth-child(3) { width: 12%; }
+  .hawala-print-items th:nth-child(4) { width: 12%; }
+  .hawala-print-items th:nth-child(5) { width: 17%; }
+  .hawala-print-items th:nth-child(6) { width: 17%; }
+  .hawala-print-numeric { direction: ltr; text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .hawala-print-replaced { color: #61758b; font-size: 7.8pt; }
+  .hawala-print-empty { text-align: center; color: #657587; }
+  .hawala-print-summary { display: flex; justify-content: space-between; align-items: center; background: #e8eef5; padding: 13px 15px; margin-top: 15px; font-weight: 700; break-inside: avoid; }
+  .hawala-print-summary strong { font-size: 15pt; }
+  .hawala-print-money-note { margin: 5px 0; font-size: 7.5pt; color: #62758a; }
+  .hawala-print-draft-note { border: 1px solid #ddbd77; background: #fff6e6; color: #83550b; font-weight: bold; padding: 10px; margin-top: 15px; break-inside: avoid; }
+  .hawala-print-footer { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; margin-top: 65px; break-inside: avoid; font-size: 8.5pt; }
+  .hawala-print-signature { border-bottom: 1px solid #8797a8; height: 45px; }
+  .hawala-print-bottom { direction: ltr; border-top: 1px solid #d5dee8; margin-top: 28px; padding-top: 6px; color: #778799; font-size: 7pt; letter-spacing: .5px; text-align: center; }
+  .hawala-print-bottom span { margin: 0 5px; }
+}

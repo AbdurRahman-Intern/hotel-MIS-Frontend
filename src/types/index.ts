@@ -63,6 +63,7 @@ export interface Booking extends TenantOwned {
   eventDate: string // ISO date
   shift: Shift
   guestCount: number
+  actualGuestCount: number | null
   hallName: string
   menuId: string
   foodPricePerPerson: number
@@ -83,6 +84,9 @@ export interface MenuIngredient {
   inventoryItemId: string
   /** Quantity per guest, expressed in the inventory item's unit (e.g. 0.4 kg). */
   perPerson: number
+  formulaType?: 'per_guest' | 'per_wedding' | 'guest_range'
+  fixedQuantity?: number | null
+  ranges?: { minGuests: number; maxGuests: number | null; perPerson: number }[]
 }
 
 export interface Menu extends TenantOwned {
@@ -242,6 +246,22 @@ export interface DashboardStatistics {
   yearIncome: number
   monthExpenses: number
   yearExpenses: number
+  /** Net salaries paid. Profit = booking value - food served from stock + external income - expenses - salaries. A negative profit is a LOSS. */
+  monthSalaries: number
+  yearSalaries: number
+  /** Stock bought (stock-in): quantity x unit cost. */
+  /** Stock BOUGHT (information only: buying stock is not a cost until it is served at a booking). */
+  monthStock: number
+  yearStock: number
+  /** Booking values (what clients pay), food served from stock, and external income: the parts of the profit. */
+  monthBookingRevenue: number
+  yearBookingRevenue: number
+  monthFoodCost: number
+  yearFoodCost: number
+  monthExternalIncome: number
+  yearExternalIncome: number
+  monthProfit: number
+  yearProfit: number
   monthWeddings: number
   yearWeddings: number
   totalLoanGiven: number
@@ -249,7 +269,7 @@ export interface DashboardStatistics {
   stockValue: number
   totalEmployees: number
   salaryPaidThisMonth: number
-  monthly: { month: string; income: number; expenses: number; weddings: number }[]
+  monthly: { month: string; income: number; expenses: number; expenseBreakdown: Record<string, number>; salaries: number; stock: number; bookingRevenue: number; foodCost: number; externalIncome: number; profit: number; weddings: number }[]
   recentBookings: Booking[]
   lowStock: InventoryItem[]
   upcoming: Booking[]
@@ -258,4 +278,43 @@ export interface DashboardStatistics {
   pendingBookings: number
   upcomingGuests: number
   todayBookings: number
+}
+
+export interface ProfitLossReport {
+  period: 'month' | 'year'
+  year: number
+  month: number | null
+  totals: {
+    bookingRevenue: number
+    foodCost: number
+    bookingsProfit: number
+    externalIncome: number
+    expenses: number
+    salaries: number
+    /** expenses + salaries */
+    costs: number
+    profit: number
+    isLoss: boolean
+    stockPurchased: number
+    /** Cash side, information only. */
+    received: number
+    outstanding: number
+  }
+  bookings: {
+    reference: string
+    clientName: string
+    eventDate: string
+    guests: number
+    bookedTotal: number
+    received: number
+    foodCost: number
+    /** false = the stock was not issued yet, so the food cost is an estimate */
+    foodIssued: boolean
+    foodItems: { item: string; unit: string; quantity: number; cost: number }[]
+    remaining: number
+  }[]
+  externalIncome: { source: string; count: number; amount: number }[]
+  expensesByCategory: { category: string; amount: number; entries: { date: string; description: string; amount: number }[] }[]
+  salaries: { employee: string; months: number; amount: number }[]
+  stockPurchases: { item: string; unit: string; quantity: number; amount: number }[]
 }

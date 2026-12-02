@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useForm, useWatch } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -24,12 +24,31 @@ const schema = z.object({
   eventDate: z.string().min(1, 'validation.required'),
   shift: z.enum(['Day', 'Night']),
   guestCount: z.number('validation.number').int('validation.integer').min(1, 'validation.guestMin'),
+  actualGuestCount: z.number().int('validation.integer').min(0, 'validation.nonNegative').nullable(),
   hallName: z.string().min(1, 'validation.required'),
   menuId: z.string().min(1, 'validation.required'),
   foodPricePerPerson: num(), photographyPrice: num(), decorationPrice: num(), serviceCharge: num(), otherCharges: num(), discount: num(), advancePaid: num(),
   notes: z.string().max(500, 'validation.maxNotes'),
   status: z.enum(['draft', 'pending', 'confirmed', 'completed', 'cancelled']),
-}).refine((v) => v.advancePaid <= calcBookingTotals({ ...v, payments: [] }).estimatedTotal, { path: ['advancePaid'], message: 'validation.advanceTooHigh' })
+}).refine(
+  (v) => {
+    const billingGuests =
+      v.actualGuestCount ?? v.guestCount
+
+    return v.advancePaid <= calcBookingTotals({
+      ...v,
+      guestCount: billingGuests,
+      payments: [],
+    }).estimatedTotal
+  },
+  {
+    path: ['advancePaid'],
+    message: 'validation.advanceTooHigh',
+  }
+)
+
+
+// Form values inferred from the complete Zod schema.
 type Values = z.infer<typeof schema>
 
 export function BookingForm() {
@@ -47,14 +66,61 @@ export function BookingForm() {
 
   const { register, handleSubmit, control, setValue, setError, reset, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { clientName: '', clientPhone: '', eventType: 'Wedding', eventDate: '', shift: 'Day', guestCount: 100, hallName: '', menuId: '', foodPricePerPerson: 0, photographyPrice: 0, decorationPrice: 0, serviceCharge: 0, otherCharges: 0, discount: 0, advancePaid: 0, notes: '', status: 'confirmed' },
+    defaultValues: { clientName: '', clientPhone: '', eventType: 'Wedding', eventDate: '', shift: 'Day', guestCount: 100,   actualGuestCount: null, hallName: '', menuId: '', foodPricePerPerson: 0, photographyPrice: 0, decorationPrice: 0, serviceCharge: 0, otherCharges: 0, discount: 0, advancePaid: 0, notes: '', status: 'confirmed' },
   })
+  // Percentage selection is a UI convenience. The existing API saves
+  // the calculated amount in `serviceCharge` (no schema change required).
+  const [serviceRate, setServiceRate] = useState<5 | 7 | null>(null)
   const loaded = useRef(false)
-  useEffect(() => { if (existing.data && !loaded.current) { loaded.current = true; reset({ ...existing.data }) } }, [existing.data, reset])
+  useEffect(() => {
+    if (!existing.data || loaded.current) return
+    loaded.current = true
+    reset({
+      ...existing.data,
+      actualGuestCount: existing.data.actualGuestCount ?? null,
+    })
+
+    // Restore the selected percentage when the saved charge exactly matches
+    // a 5% or 7% charge. Preserve any pre-existing custom service amount.
+    const guests = existing.data.actualGuestCount ?? existing.data.guestCount
+    const base = guests * existing.data.foodPricePerPerson
+    const charge = existing.data.serviceCharge
+    const chargeFor = (rate: 5 | 7) => Math.round(base * rate) / 100
+    if (base > 0 && Math.abs(charge - chargeFor(5)) < 0.005) {
+      setServiceRate(5)
+    } else if (base > 0 && Math.abs(charge - chargeFor(7)) < 0.005) {
+      setServiceRate(7)
+    }
+  }, [existing.data, reset])
 
   const w = useWatch({ control })
   const safe = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
-  const totals = calcBookingTotals({ guestCount: safe(w.guestCount), foodPricePerPerson: safe(w.foodPricePerPerson), photographyPrice: safe(w.photographyPrice), decorationPrice: safe(w.decorationPrice), serviceCharge: safe(w.serviceCharge), otherCharges: safe(w.otherCharges), discount: safe(w.discount), advancePaid: safe(w.advancePaid), payments: existing.data?.payments })
+  const billingGuests = editing && w.actualGuestCount != null
+    ? safe(w.actualGuestCount)
+    : safe(w.guestCount)
+  const foodBase = billingGuests * safe(w.foodPricePerPerson)
+  const chargeFor = (rate: 5 | 7) => Math.round(foodBase * rate) / 100
+
+  // When the number of billing guests or price changes, recalculate the
+  // percentage charge automatically. Hawala still uses guestCount alone.
+  useEffect(() => {
+    if (serviceRate === null) return
+    const nextCharge = Math.round(foodBase * serviceRate) / 100
+    setValue('serviceCharge', nextCharge, {
+      shouldValidate: true,
+      shouldDirty: true,
+    })
+  }, [serviceRate, foodBase, setValue])
+
+  const selectServiceRate = (rate: 5 | 7) => {
+    setServiceRate(rate)
+    setValue('serviceCharge', chargeFor(rate), {
+      shouldValidate: true,
+      shouldDirty: true,
+    })
+  }
+
+  const totals = calcBookingTotals({ guestCount: billingGuests, foodPricePerPerson: safe(w.foodPricePerPerson), photographyPrice: safe(w.photographyPrice), decorationPrice: safe(w.decorationPrice), serviceCharge: safe(w.serviceCharge), otherCharges: safe(w.otherCharges), discount: safe(w.discount), advancePaid: safe(w.advancePaid), payments: existing.data?.payments })
   const menu = menus.data?.find((m) => m.id === w.menuId)
 
   const avail = useQuery({
@@ -65,8 +131,17 @@ export function BookingForm() {
 
   const m = useMutation({
     mutationFn: (v: Values) => {
-      const input: BookingInput = { ...v, payments: existing.data?.payments ?? [] }
-      return editing ? bookingService.updateBooking(id!, input) : bookingService.createBooking(input)
+      // Actual attendance is not sent when registering a new booking.
+      const { actualGuestCount, ...bookingFields } = v
+      const input: BookingInput = {
+        ...bookingFields,
+        payments: existing.data?.payments ?? [],
+        ...(editing ? { actualGuestCount } : {}),
+      }
+
+      return editing
+        ? bookingService.updateBooking(id!, input)
+        : bookingService.createBooking(input)
     },
     onSuccess: async (b, v) => {
       await invalidate('bookings')
@@ -120,15 +195,81 @@ export function BookingForm() {
                   <Field label={t('bookings.eventType')} required><Select {...register('eventType')}>{['Wedding', 'Engagement', 'Reception', 'Birthday', 'Corporate', 'Other'].map((x) => <option key={x} value={x}>{t(`eventTypes.${x}`)}</option>)}</Select></Field>
                   <Field label={t('bookings.hall')} required error={errors.hallName?.message}><Select {...register('hallName')}><option value="">{t('common.select')}</option>{halls.data?.map((h) => <option key={h.id} value={h.name}>{h.name}</option>)}</Select></Field>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
-                  {field('guestCount', t('bookings.guestCount'), true, { number: true })}
-            
-                  <Field label={t('bookings.menu')} required error={errors.menuId?.message}>
-                    <Select {...register('menuId', { onChange: (e) => { const mm = menus.data?.find((x) => x.id === e.target.value); if (mm) setValue('foodPricePerPerson', mm.pricePerPerson, { shouldValidate: true }) } })}>
-                      <option value="">{t('common.select')}</option>{menus.data?.map((mm) => <option key={mm.id} value={mm.id}>{mm.name} ({money(mm.pricePerPerson)})</option>)}
-                    </Select>
-                  </Field>
-                </div>
+
+
+<div className="grid grid-cols-2 gap-3">
+
+  {/* Original guests — always shown and used by Hawala */}
+  {field(
+    'guestCount',
+    t('bookings.guestCount'),
+    true,
+    { number: true }
+  )}
+
+  {/* Actual guests — ONLY shown when editing */}
+  {editing && (
+    <Field
+      label="تعداد واقعی مهمانان"
+      required={false}
+      error={errors.actualGuestCount?.message}
+      hint="این تعداد برای محاسبه مبلغ نهایی غذا استفاده می‌شود."
+    >
+      <Input
+        type="number"
+        min={0}
+        step={1}
+        placeholder="ثبت نشده"
+        {...register('actualGuestCount', {
+          setValueAs: (value) => {
+            if (value === '' || value == null) {
+              return null
+            }
+            return Number(value)
+          },
+        })}
+      />
+    </Field>
+  )}
+
+  {/* Menu */}
+  <div className={editing ? 'col-span-2' : ''}>
+    <Field
+      label={t('bookings.menu')}
+      required
+      error={errors.menuId?.message}
+    >
+      <Select
+        {...register('menuId', {
+          onChange: (e) => {
+            const mm = menus.data?.find(
+              (x) => x.id === e.target.value
+            )
+
+            if (mm) {
+              setValue(
+                'foodPricePerPerson',
+                mm.pricePerPerson,
+                { shouldValidate: true }
+              )
+            }
+          },
+        })}
+      >
+        <option value="">
+          {t('common.select')}
+        </option>
+
+        {menus.data?.map((mm) => (
+          <option key={mm.id} value={mm.id}>
+            {mm.name} ({money(mm.pricePerPerson)})
+          </option>
+        ))}
+      </Select>
+    </Field>
+  </div>
+ </div>
+
                 <Field label={t('common.notes')} error={errors.notes?.message}><Textarea placeholder={t('bookings.notesPlaceholder')} maxLength={500} {...register('notes')} /></Field>
               </div>
             </SectionCard>
@@ -138,7 +279,42 @@ export function BookingForm() {
                 {field('foodPricePerPerson', t('bookings.foodPrice'), true, { number: true })}
                 {field('photographyPrice', t('bookings.photography'), false, { number: true })}
                 {field('decorationPrice', t('bookings.decoration'), false, { number: true })}
-                {field('serviceCharge', t('bookings.serviceCharge'), false, { number: true })}
+                <Field
+                  label={t('bookings.serviceCharge')}
+                  required={false}
+                  error={errors.serviceCharge?.message}
+                  hint="۵٪ یا ۷٪ از مجموع قیمت غذا محاسبه می‌شود."
+                >
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line p-2.5">
+                      {([5, 7] as const).map((rate) => (
+                        <label key={rate} className="flex cursor-pointer items-center gap-2 text-sm">
+                          <input
+                            type="radio"
+                            name="serviceChargeRate"
+                            value={rate}
+                            checked={serviceRate === rate}
+                            onChange={() => selectServiceRate(rate)}
+                            className="accent-brand-600"
+                          />
+                          <span>{rate}%</span>
+                        </label>
+                      ))}
+                      <span className="text-xs text-muted">
+                        {money(foodBase)} × {serviceRate ?? '—'}%
+                      </span>
+                    </div>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      {...register('serviceCharge', {
+                        valueAsNumber: true,
+                        onChange: () => setServiceRate(null),
+                      })}
+                    />
+                  </div>
+                </Field>
                 {field('advancePaid', t('bookings.advancePayment'), false, { number: true })}
                 {field('discount', t('bookings.discount'), false, { number: true })}
                 {field('otherCharges', t('bookings.otherCharges'), false, { number: true })}
@@ -150,7 +326,7 @@ export function BookingForm() {
             <div className="h-fit space-y-4 xl:sticky xl:top-20">
               <SectionCard title={t('bookings.estimatedCalc')} subtitle={t('bookings.autoCalc')}>
                 <dl className="space-y-2 text-sm">
-                  <div className="flex justify-between"><dt className="text-muted">{t('bookings.foodCost')} <span className="text-xs">({safe(w.guestCount)} × {money(safe(w.foodPricePerPerson))})</span></dt><dd className="font-medium">{money(totals.foodTotal)}</dd></div>
+                  <div className="flex justify-between"><dt className="text-muted">{t('bookings.foodCost')} <span className="text-xs">({billingGuests} × {money(safe(w.foodPricePerPerson))})</span></dt><dd className="font-medium">{money(totals.foodTotal)}</dd></div>
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.photography')}</dt><dd>{money(safe(w.photographyPrice))}</dd></div>
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.decoration')}</dt><dd>{money(safe(w.decorationPrice))}</dd></div>
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.serviceCharge')}</dt><dd>{money(safe(w.serviceCharge))}</dd></div>

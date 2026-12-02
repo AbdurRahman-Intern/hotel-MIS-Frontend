@@ -14,10 +14,10 @@ export interface BookingTotals {
   remaining: number
 }
 
-type BookingPricing = Pick<Booking, 'guestCount' | 'foodPricePerPerson' | 'photographyPrice' | 'decorationPrice' | 'serviceCharge' | 'otherCharges' | 'discount' | 'advancePaid'> & { payments?: Booking['payments'] }
+type BookingPricing = Pick<Booking, 'guestCount' | 'foodPricePerPerson' | 'photographyPrice' | 'decorationPrice' | 'serviceCharge' | 'otherCharges' | 'discount' | 'advancePaid'> & { payments?: Booking['payments']; actualGuestCount?: number | null }
 
 export function calcBookingTotals(b: BookingPricing): BookingTotals {
-  const foodTotal = b.guestCount * b.foodPricePerPerson
+  const foodTotal = (b.actualGuestCount ?? b.guestCount) * b.foodPricePerPerson
   const subtotal = foodTotal + b.photographyPrice + b.decorationPrice + b.serviceCharge + b.otherCharges
   const estimatedTotal = Math.max(0, subtotal - b.discount)
   const received = b.advancePaid + sum((b.payments ?? []).map((p) => p.amount))
@@ -92,4 +92,37 @@ export function calcLoan(l: Loan): { repaid: number; outstanding: number; status
   const outstanding = Math.max(0, l.amount - repaid)
   const status: LoanStatus = outstanding === 0 ? 'settled' : repaid > 0 ? 'partial' : 'open'
   return { repaid, outstanding, status }
+}
+
+// ---------- Menus ----------
+/**
+ * Cost of food for ONE guest = sum of (quantity per person x warehouse unit cost).
+ * Used on the Menus page to show the hotel its margin: price per person - cost per person.
+ * Ingredients whose warehouse item was deleted are skipped.
+ */
+export function menuCost(ingredients: { inventoryItemId: string; perPerson: number }[], items: { id: string; unitCost: number }[]) {
+  return round2(sum(ingredients.map((g) => (items.find((i) => i.id === g.inventoryItemId)?.unitCost ?? 0) * (Number.isFinite(g.perPerson) ? g.perPerson : 0))))
+}
+
+// ---------- Dates ----------
+/** Today as YYYY-MM-DD in the user's own timezone (toISOString() would use UTC and can be a day off). */
+export function localToday(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// ---------- Food cost of a booking ----------
+/**
+ * Food cost of ONE booking = the menu items served to its guests, at the stock price.
+ *  - issued:  the stock-out rows linked to the booking (what was really taken out of the warehouse)
+ *  - otherwise: an ESTIMATE = recipe x guests x today's stock price   (issued = false)
+ * `remaining` of the booking = its total - food cost  (what is left; negative = a loss on this booking).
+ */
+export function bookingFoodCost(
+  b: Pick<Booking, 'id' | 'menuId' | 'guestCount'>, menus: Menu[], items: InventoryItem[], movements: StockMovement[],
+): { cost: number; issued: boolean } {
+  const out = movements.filter((m) => m.type === 'out' && m.bookingId === b.id)
+  if (out.length) return { cost: round2(sum(out.map((m) => m.quantity * m.unitCost))), issued: true }
+  const lines = buildRequisition(menus.find((m) => m.id === b.menuId), b.guestCount, items)
+  return { cost: round2(sum(lines.map((l) => l.cost))), issued: false }
 }

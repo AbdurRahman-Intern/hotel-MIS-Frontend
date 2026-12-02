@@ -27,7 +27,13 @@ const menus = tenantResource<Menu>('menus', 'menu')
 const halls = tenantResource<Hall>('halls', 'hall')
 
 /** What the booking form sends. The server (or demo code) adds id, reference and createdAt. */
-export type BookingInput = Omit<Booking, 'id' | 'tenantId' | 'reference' | 'createdAt'>
+export type BookingInput =
+  Omit<
+    Booking,
+    'id' | 'tenantId' | 'reference' | 'createdAt' | 'actualGuestCount'
+  > & {
+    actualGuestCount?: number | null
+  }
 
 /**
  * Laravel answers "this hall is taken" as 422 with an error on the field `hallName`.
@@ -79,8 +85,10 @@ export const bookingService = {
     const { data: hotel } = await api.get<{ slug: string }>(`/hotels/${tenantId}`)
     const tag = hotel.slug.split('-').map((w) => w[0]).join('').toUpperCase()
     await assertHallFree(input.hallName, input.eventDate, input.shift)
+   
     return bookings.create({
       ...input,
+      actualGuestCount: input.actualGuestCount ?? null,
       reference: `BK-${new Date().getFullYear()}-${tag}-${String(next).padStart(3, '0')}`,
       createdAt: new Date().toISOString(),
     })
@@ -88,12 +96,12 @@ export const bookingService = {
 
   /**
    * Change some fields of a booking.
-   * Laravel re-checks the hall by itself whenever the hall, date or shift changes.
-   *
-   * @param id     booking id
-   * @param patch  only the fields that changed
+   * Laravel re-checks hall availability.
    */
-  async updateBooking(id: string, patch: Partial<BookingInput>): Promise<Booking> {
+  async updateBooking(
+    id: string,
+    patch: Partial<BookingInput>
+  ): Promise<Booking> {
     if (!DEMO) {
       try {
         return await bookings.update(id, patch)
@@ -101,9 +109,19 @@ export const bookingService = {
         return rethrowHallClash(e)
       }
     }
-    if (patch.hallName && patch.eventDate && patch.shift) await assertHallFree(patch.hallName, patch.eventDate, patch.shift, id)
+
+    if (patch.hallName && patch.eventDate && patch.shift) {
+      await assertHallFree(
+        patch.hallName,
+        patch.eventDate,
+        patch.shift,
+        id
+      )
+    }
+
     return bookings.update(id, patch)
   },
+
 
   /**
    * Cancel a booking. The record is kept for history and the hall becomes free again.

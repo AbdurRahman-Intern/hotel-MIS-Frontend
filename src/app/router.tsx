@@ -12,6 +12,7 @@ import { BookingForm } from '@/features/bookings/BookingForm'
 import { BookingDetailPage } from '@/features/bookings/BookingDetailPage'
 import { CalendarPage } from '@/features/bookings/CalendarPage'
 import { HawalaPage } from '@/features/bookings/HawalaPage'
+import { BookingHawalaReportPage } from '@/features/bookings/BookingHawalaReportPage'
 import { ItemForm, ItemsPage, StockInForm, StockInPage, StockOutForm, StockOutPage } from '@/features/inventory/InventoryPages'
 import { EmployeeDetailPage, EmployeeForm, EmployeesPage } from '@/features/employees/EmployeePages'
 import { SalariesPage } from '@/features/salaries/SalariesPage'
@@ -20,9 +21,11 @@ import { LoansPage } from '@/features/loans/LoansPage'
 import { ExpenseForm, ExpensesPage } from '@/features/expenses/ExpensePages'
 import { IncomePage } from '@/features/income/IncomePage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
+import { ProfitLossPage } from '@/features/reports/ProfitLossPage'
 import { HotelSettingsPage } from '@/features/settings/HotelSettingsPage'
 import { WebsitePage } from '@/features/website/WebsitePage'
 import { HallsPage, MenusPage } from '@/features/catalog/CatalogPages'
+import { WeddingExtraIssuePage } from '@/features/bookings/WeddingExtraIssuePage'
 function Root() {
   const user = useAuth((s) => s.user)
   return <Navigate to={user ? homeFor(user.role) : '/login'} replace />
@@ -65,6 +68,8 @@ export const router = createBrowserRouter([
         { path: 'bookings/:id', element: <BookingDetailPage /> },
         { path: 'bookings/:id/edit', element: <BookingForm /> },
         { path: 'bookings/:id/hawala', element: <HawalaPage /> },
+        { path: 'bookings/:id/hawala-report', element: <BookingHawalaReportPage /> },
+        { path: 'bookings/:id/extra-issue',element: <WeddingExtraIssuePage />,},
         { path: 'inventory', element: <ItemsPage /> },
         { path: 'inventory/new', element: <ItemForm /> },
         { path: 'inventory/:id/edit', element: <ItemForm /> },
@@ -86,6 +91,7 @@ export const router = createBrowserRouter([
         { path: 'expenses', element: <ExpensesPage /> },
         { path: 'expenses/new', element: <ExpenseForm /> },
         { path: 'expenses/:id/edit', element: <ExpenseForm /> },
+        { path: 'profit-loss', element: <ProfitLossPage /> },
         { path: 'reports', element: <ReportsPage /> },
         { path: 'website', element: <WebsitePage /> },
         { path: 'settings', element: <HotelSettingsPage /> },

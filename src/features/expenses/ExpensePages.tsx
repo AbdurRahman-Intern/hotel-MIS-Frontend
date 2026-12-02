@@ -15,8 +15,10 @@ import { sum } from '@/lib/domain'
 import { Badge, Button, Card, ConfirmDialog, DirIcon, EmptyState, Field, IconButton, Input, LinkButton, PageHeader, Pagination, QueryBoundary, SearchInput, Select, StatCard, TableShell, Textarea, usePagination } from '@/components/ui'
 import type { Expense } from '@/types'
 import { Link } from 'react-router-dom'
+import type { TFunction } from 'i18next'
 
 export const EXPENSE_CATEGORIES = ['Utilities', 'Fuel', 'Gas', 'Office Supplies', 'Maintenance', 'Internet', 'Transport', 'Rent', 'Miscellaneous'] as const
+export const categoryLabel = (t: TFunction, c: string): string => (EXPENSE_CATEGORIES as readonly string[]).includes(c) ? t(`expCat.${c}`) : c
 const tone: Record<string, 'amber' | 'red' | 'blue' | 'purple' | 'green' | 'teal' | 'gray'> = { Utilities: 'amber', Fuel: 'red', Gas: 'red', 'Office Supplies': 'blue', Maintenance: 'purple', Internet: 'green', Transport: 'red', Rent: 'amber', Miscellaneous: 'gray' }
 
 export function ExpensesPage() {

@@ -1,0 +1,48 @@
+/* Wedding-wide report styles. These print rules are scoped to this page.
+   Do not use global `body * { visibility: hidden }` because the individual
+   HawalaPrintSheet is portalled to <body> on the Hawala page. */
+.wedding-hawala-report table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.wedding-hawala-report th,
+.wedding-hawala-report td {
+  border: 1px solid #cbd5e1;
+  padding: 6px;
+  text-align: left;
+}
+.wedding-hawala-report th { background: #f1f5f9; }
+.wedding-hawala-report small { color: #64748b; }
+
+@media print {
+  /* Only hide the app shell when the wedding report itself is displayed. */
+  body:has(.wedding-hawala-report) {
+    background: white !important;
+  }
+  body:has(.wedding-hawala-report) * {
+    visibility: hidden !important;
+  }
+  body:has(.wedding-hawala-report) .wedding-hawala-report,
+  body:has(.wedding-hawala-report) .wedding-hawala-report * {
+    visibility: visible !important;
+  }
+  body:has(.wedding-hawala-report) .wedding-hawala-report {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+  body:has(.wedding-hawala-report) .wedding-hawala-report .no-print {
+    display: none !important;
+  }
+  .wedding-hawala-report .avoid-break {
+    break-inside: avoid-page;
+  }
+  .wedding-hawala-report th {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

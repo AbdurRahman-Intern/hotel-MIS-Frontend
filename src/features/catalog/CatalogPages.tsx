@@ -44,6 +44,23 @@ const blankMenu: MenuInput = {
   ingredients: []
 }
 
+// Guest ranges must be contiguous, start at 1, and end open-ended.
+function validRanges(ranges: NonNullable<MenuIngredient['ranges']>): boolean {
+  if (!ranges.length) return false
+  const sorted = [...ranges].sort((a, b) => a.minGuests - b.minGuests)
+  let next = 1
+  for (let i = 0; i < sorted.length; i++) {
+    const r = sorted[i]
+    if (!Number.isInteger(r.minGuests) || r.minGuests !== next ||
+        !Number.isFinite(r.perPerson) || r.perPerson <= 0 ||
+        (r.maxGuests !== null && (!Number.isInteger(r.maxGuests) || r.maxGuests < r.minGuests)) ||
+        (r.maxGuests === null && i !== sorted.length - 1)) return false
+    if (r.maxGuests === null) return true
+    next = r.maxGuests + 1
+  }
+  return false
+}
+
 // ==========================================
 // HALL MANAGEMENT
 // ==========================================
@@ -363,6 +380,11 @@ export function MenusPage() {
     }))
   }
 
+  function updateRange(index: number, rangeIndex: number, patch: Partial<NonNullable<MenuIngredient['ranges']>[number]>) {
+    const ranges = form.ingredients[index].ranges ?? []
+    changeIngredient(index, { ranges: ranges.map((r, i) => i === rangeIndex ? { ...r, ...patch } : r) })
+  }
+
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
 
@@ -379,8 +401,9 @@ export function MenusPage() {
       form.ingredients.some(
         (line) =>
           !line.inventoryItemId ||
-          !Number.isFinite(line.perPerson) ||
-          line.perPerson <= 0
+          ((line.formulaType ?? 'per_guest') === 'per_guest' && (!Number.isFinite(line.perPerson) || line.perPerson <= 0)) ||
+          (line.formulaType === 'per_wedding' && (!Number.isFinite(line.fixedQuantity) || Number(line.fixedQuantity) <= 0)) ||
+          (line.formulaType === 'guest_range' && !validRanges(line.ranges ?? []))
       )
     ) {
       setError(t('catalog.invalidIngredient'))
@@ -479,7 +502,10 @@ export function MenusPage() {
                         ...form.ingredients,
                         {
                           inventoryItemId: '',
-                          perPerson: 0
+                          perPerson: 0,
+                          formulaType: 'per_guest',
+                          fixedQuantity: null,
+                          ranges: [{ minGuests: 1, maxGuests: 500, perPerson: 0.18 }, { minGuests: 501, maxGuests: null, perPerson: 0.17 }],
                         }
                       ]
                     })
@@ -500,7 +526,7 @@ export function MenusPage() {
                     {form.ingredients.map((line, index) => (
                       <div
                         key={index}
-                        className="grid items-end gap-3 rounded-lg border border-line p-3 sm:grid-cols-[1fr_170px_auto]"
+                        className="grid items-end gap-3 rounded-lg border border-line p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
                       >
                         <Field
                           label={t('catalog.stockItem')}
@@ -529,25 +555,45 @@ export function MenusPage() {
                           </Select>
                         </Field>
 
-                        <Field
-                          label={t('catalog.perGuest')}
-                          required
-                        >
-                          <Input
-                            type="number"
-                            min="0.000001"
-                            step="any"
-                            value={line.perPerson}
-                            onChange={(e) =>
-                              changeIngredient(index, {
-                                perPerson: Number(
-                                  e.target.value
-                                )
-                              })
-                            }
-                            required
-                          />
-                        </Field>
+                        <div className="space-y-2">
+                          <Field label="نوع فورمول / Formula type" required>
+                            <Select value={line.formulaType ?? 'per_guest'}
+                              onChange={(e) => changeIngredient(index, { formulaType: e.target.value as MenuIngredient['formulaType'] })}>
+                              <option value="per_guest">فی نفر / Per Guest</option>
+                              <option value="per_wedding">فی محفل / Per Wedding</option>
+                              <option value="guest_range">محدوده مهمانان / Guest Range</option>
+                            </Select>
+                          </Field>
+                          {(line.formulaType ?? 'per_guest') === 'per_guest' && (
+                            <Field label="مقدار فی نفر" required>
+                              <Input type="number" min="0.0001" step="0.0001" value={line.perPerson}
+                                onChange={(e) => changeIngredient(index, { perPerson: Number(e.target.value) })} />
+                            </Field>
+                          )}
+                          {line.formulaType === 'per_wedding' && (
+                            <Field label="مقدار ثابت فی محفل" required>
+                              <Input type="number" min="0.0001" step="0.0001" value={line.fixedQuantity ?? 0}
+                                onChange={(e) => changeIngredient(index, { fixedQuantity: Number(e.target.value) })} />
+                            </Field>
+                          )}
+                          {line.formulaType === 'guest_range' && (
+                            <div className="space-y-2">
+                              <p className="text-xs text-muted">For each wedding, one matching rate applies to every guest.</p>
+                              {(line.ranges ?? []).map((r, ri) => (
+                                <div key={ri} className="flex flex-wrap items-end gap-2 rounded border p-2">
+                                  <Field label="From guests"><Input type="number" min="1" value={r.minGuests}
+                                    onChange={(e) => updateRange(index, ri, { minGuests: Number(e.target.value) })} /></Field>
+                                  <Field label="To (blank = unlimited)"><Input type="number" min="1" value={r.maxGuests ?? ''}
+                                    onChange={(e) => updateRange(index, ri, { maxGuests: e.target.value === '' ? null : Number(e.target.value) })} /></Field>
+                                  <Field label="Per guest"><Input type="number" min="0.0001" step="0.0001" value={r.perPerson}
+                                    onChange={(e) => updateRange(index, ri, { perPerson: Number(e.target.value) })} /></Field>
+                                  <Button variant="danger" onClick={() => changeIngredient(index, { ranges: (line.ranges ?? []).filter((_, j) => j !== ri) })}>Remove</Button>
+                                </div>
+                              ))}
+                              <Button variant="secondary" onClick={() => changeIngredient(index, { ranges: [...(line.ranges ?? []), { minGuests: 1, maxGuests: null, perPerson: 0.1 }] })}>Add range</Button>
+                            </div>
+                          )}
+                        </div>
 
                         <Button
                           variant="danger"
@@ -649,7 +695,7 @@ export function MenusPage() {
                                       line.inventoryItemId
                                     )?.name ??
                                     line.inventoryItemId
-                                  }: ${line.perPerson} ${
+                                  }: ${line.formulaType === 'per_wedding' ? `fixed ${line.fixedQuantity}` : line.formulaType === 'guest_range' ? (line.ranges ?? []).map((r) => `${r.minGuests}-${r.maxGuests ?? '∞'}: ${r.perPerson}`).join(', ') : line.perPerson} ${
                                     itemMap.get(
                                       line.inventoryItemId
                                     )?.unit ?? ''
