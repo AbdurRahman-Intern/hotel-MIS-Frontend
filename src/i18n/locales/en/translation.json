@@ -306,7 +306,7 @@
     "autoCalc": "Calculated automatically from the entered values",
     "foodCost": "Food cost",
     "subtotal": "Subtotal",
-    "stockNote": "Creating a booking does not deduct warehouse stock. Issue materials from the Hawala page when ready.",
+    "stockNote": "Stock for the menu is taken out automatically when the booking is saved (confirmed). If guests change, it is recalculated.",
     "saveDraft": "Save draft",
     "saveConfirm": "Create confirmed booking",
     "saveAndHawala": "Save & generate hawala",

@@ -17,6 +17,7 @@ import type { Expense } from '@/types'
 import { Link } from 'react-router-dom'
 import type { TFunction } from 'i18next'
 
+/** Suggested categories. The owner can also TYPE any other category (the field accepts free text). */
 export const EXPENSE_CATEGORIES = ['Utilities', 'Fuel', 'Gas', 'Office Supplies', 'Maintenance', 'Internet', 'Transport', 'Rent', 'Miscellaneous'] as const
 export const categoryLabel = (t: TFunction, c: string): string => (EXPENSE_CATEGORIES as readonly string[]).includes(c) ? t(`expCat.${c}`) : c
 const tone: Record<string, 'amber' | 'red' | 'blue' | 'purple' | 'green' | 'teal' | 'gray'> = { Utilities: 'amber', Fuel: 'red', Gas: 'red', 'Office Supplies': 'blue', Maintenance: 'purple', Internet: 'green', Transport: 'red', Rent: 'amber', Miscellaneous: 'gray' }
@@ -41,19 +42,19 @@ export function ExpensesPage() {
         <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard icon={Receipt} tone="red" label={t('expenses.thisMonth')} value={money(month)} />
           <StatCard icon={CalendarDays} tone="blue" label={t('expenses.thisYear')} value={money(year)} />
-          <StatCard icon={Zap} tone="green" label={t('expenses.mostCommon')} value={top ? t(`expCat.${top[0]}`) : '-'} hint={top ? money(top[1]) : undefined} />
+          <StatCard icon={Zap} tone="green" label={t('expenses.mostCommon')} value={top ? categoryLabel(t, top[0]) : '-'} hint={top ? money(top[1]) : undefined} />
           <StatCard icon={TrendingUp} tone="purple" label={t('expenses.avgMonthly')} value={money(year / Math.max(1, Number(ym.slice(5))))} />
         </div>
         <Card>
           <div className="flex flex-wrap gap-3 border-b border-line p-4">
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" aria-label={t('common.from')} /><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" aria-label={t('common.to')} />
-            <Select value={cat} onChange={(e) => setCat(e.target.value)} className="w-44" aria-label={t('expenses.category')}><option value="">{t('expenses.allCategories')}</option>{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`expCat.${c}`)}</option>)}</Select>
+            <Select value={cat} onChange={(e) => setCat(e.target.value)} className="w-44" aria-label={t('expenses.category')}><option value="">{t('expenses.allCategories')}</option>{[...new Set([...EXPENSE_CATEGORIES, ...all.map((e) => e.category)])].map((c) => <option key={c} value={c}>{categoryLabel(t, c)}</option>)}</Select>
             <SearchInput value={search} onChange={setSearch} placeholder={t('expenses.search')} className="min-w-52 flex-1" />
           </div>
           {rows.length === 0 ? <EmptyState title={t('expenses.empty')} description={t('common.tryAdjusting')} action={<LinkButton to="/hotel/expenses/new"><Plus className="size-4" />{t('expenses.add')}</LinkButton>} /> : <>
             <TableShell>
               <thead><tr><th className="th">{t('common.date')}</th><th className="th">{t('expenses.category')}</th><th className="th">{t('common.description')}</th><th className="th">{t('common.amount')}</th><th className="th">{t('expenses.method')}</th><th className="th">{t('expenses.paidBy')}</th><th className="th">{t('common.actions')}</th></tr></thead>
-              <tbody>{p.slice.map((e) => <tr key={e.id} className="border-t border-line hover:bg-slate-50"><td className="td whitespace-nowrap">{date(e.date)}</td><td className="td"><Badge tone={tone[e.category]}>{t(`expCat.${e.category}`)}</Badge></td><td className="td">{e.description}</td><td className="td font-medium">{money(e.amount)}</td><td className="td">{t(`method.${e.paymentMethod}`)}</td><td className="td">{e.paidBy}</td>
+              <tbody>{p.slice.map((e) => <tr key={e.id} className="border-t border-line hover:bg-slate-50"><td className="td whitespace-nowrap">{date(e.date)}</td><td className="td"><Badge tone={tone[e.category] ?? 'gray'}>{categoryLabel(t, e.category)}</Badge></td><td className="td">{e.description}</td><td className="td font-medium">{money(e.amount)}</td><td className="td">{t(`method.${e.paymentMethod}`)}</td><td className="td">{e.paidBy}</td>
                 <td className="td"><div className="flex gap-0.5"><Link to={`/hotel/expenses/${e.id}/edit`} aria-label={t('common.edit')} title={t('common.edit')} className="rounded-md p-1.5 text-brand-600 hover:bg-slate-100"><Pencil className="size-4" /></Link><IconButton label={t('common.delete')} className="text-red-500" onClick={() => setDel(e)}><Trash2 className="size-4" /></IconButton></div></td></tr>)}</tbody>
             </TableShell><Pagination p={p} /></>}
         </Card>
@@ -65,7 +66,7 @@ export function ExpensesPage() {
 }
 
 const schema = z.object({
-  date: z.string().min(1, 'validation.required'), category: z.enum(EXPENSE_CATEGORIES), description: z.string().trim().min(2, 'validation.required'),
+  date: z.string().min(1, 'validation.required'), category: z.string().trim().min(2, 'validation.required').max(60), description: z.string().trim().min(2, 'validation.required'),
   amount: z.number('validation.number').gt(0, 'validation.positive'), paymentMethod: z.enum(['Cash', 'Bank']), paidBy: z.string(), reference: z.string(), notes: z.string(),
 })
 type Values = z.infer<typeof schema>
@@ -87,7 +88,11 @@ export function ExpenseForm() {
         <form onSubmit={handleSubmit((v) => m.mutate(v))} noValidate className="grid max-w-4xl gap-5 md:grid-cols-2">
           <Card className="space-y-3.5 p-5"><h3 className="font-semibold">{t('expenses.info')}</h3>
             <Field label={t('expenses.date')} required error={errors.date?.message}><Input type="date" {...register('date')} /></Field>
-            <Field label={t('expenses.category')} required><Select {...register('category')}>{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`expCat.${c}`)}</option>)}</Select></Field>
+            <Field label={t('expenses.category')} required error={errors.category?.message}>
+              <Input list="expense-categories" placeholder={t('expenses.categoryHint')} {...register('category')} />
+              <datalist id="expense-categories">{EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{t(`expCat.${c}`)}</option>)}</datalist>
+              <p className="mt-1 text-xs text-muted">{t('expenses.categoryTip')}</p>
+            </Field>
             <Field label={t('common.description')} required error={errors.description?.message}><Textarea rows={2} {...register('description')} /></Field>
             <Field label={t('common.amount')} required error={errors.amount?.message}><Input type="number" step="any" {...register('amount', { valueAsNumber: true })} /></Field>
           </Card>

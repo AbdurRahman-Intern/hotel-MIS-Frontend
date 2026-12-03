@@ -96,7 +96,6 @@ export const router = createBrowserRouter([
         { path: 'website', element: <WebsitePage /> },
         { path: 'settings', element: <HotelSettingsPage /> },
         { path: 'halls', element: <HallsPage /> },
-        { path: 'menus', element: <MenusPage /> },
       ],
     }],
   },

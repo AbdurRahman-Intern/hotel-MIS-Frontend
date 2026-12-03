@@ -1,5 +1,10 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -9,10 +14,13 @@ import { toast } from "sonner";
 import {
   Building2,
   CheckCircle2,
+  Eye,
+  KeyRound,
   PauseCircle,
   Pencil,
   Plus,
   Power,
+  Trash2,
   Users,
 } from "lucide-react";
 import {
@@ -31,6 +39,8 @@ import {
   hotelService,
   type CreatedHotel,
   type NewHotelInput,
+  type OwnerInput,
+  type PlanInput,
 } from "@/services/hotels.service";
 import { AppError } from "@/lib/axios";
 import { useFormat } from "@/hooks/useFormat";
@@ -41,8 +51,10 @@ import {
   ConfirmDialog,
   EmptyState,
   Field,
+  IconButton,
   Input,
   LinkButton,
+  Modal,
   PageHeader,
   Pagination,
   QueryBoundary,
@@ -56,7 +68,13 @@ import {
   usePagination,
 } from "@/components/ui";
 import { formatMonth } from "@/lib/formatters";
-import type { Hotel, HotelStatus, PlanId } from "@/types";
+import type {
+  Hotel,
+  HotelStatus,
+  Plan,
+  PlanId,
+  PlatformSettings,
+} from "@/types";
 
 const PIE = ["#1f5bf0", "#0f9d8a", "#d4af37", "#8b5cf6"];
 
@@ -252,6 +270,99 @@ export function SuperAdminDashboard() {
 }
 
 // ---------------- Hotels list ----------------
+/**
+ * The "delete hotel" pop-up. Deleting is permanent, so it is made hard to do by accident:
+ *   1. the hotel must be SUSPENDED first (the server enforces this too),
+ *   2. the user must type the hotel's exact name.
+ *
+ * @param hotel      the hotel to delete, or null when the pop-up is closed
+ * @param onClose    called when the user cancels or after a successful delete
+ * @param onDeleted  optional, called after a successful delete (the detail page uses it to leave the page)
+ */
+function DeleteHotelModal({
+  hotel,
+  onClose,
+  onDeleted,
+}: {
+  hotel: Hotel | null;
+  onClose: () => void;
+  onDeleted?: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [typed, setTyped] = useState("");
+
+  const remove = useMutation({
+    mutationFn: (id: string) => hotelService.deleteHotel(id),
+    onSuccess: () => {
+      // Every list that shows hotels, users or counts is now out of date.
+      for (const key of ["hotels", "platform-stats", "platform-users"])
+        void qc.invalidateQueries({ queryKey: [key] });
+      toast.success(t("hotels.deleted"));
+      setTyped("");
+      onClose();
+      onDeleted?.();
+    },
+    onError: (e) =>
+      toast.error(
+        e instanceof AppError && e.message === "hotel_not_suspended"
+          ? t("hotels.suspendFirst")
+          : t("errors.generic"),
+      ),
+  });
+
+  const close = () => {
+    setTyped("");
+    onClose();
+  };
+  const stillActive = hotel?.status === "active";
+  const nameMatches = typed.trim() === hotel?.name;
+
+  return (
+    <Modal
+      open={!!hotel}
+      onClose={close}
+      title={t("hotels.deleteTitle")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            variant="danger"
+            loading={remove.isPending}
+            disabled={stillActive || !nameMatches}
+            onClick={() => hotel && remove.mutate(hotel.id)}
+          >
+            {t("common.delete")}
+          </Button>
+        </>
+      }
+    >
+      {hotel && (
+        <div className="space-y-3">
+          <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            {t("hotels.deleteWarning")}
+          </p>
+          {stillActive ? (
+            <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+              {t("hotels.suspendFirst")}
+            </p>
+          ) : (
+            <Field label={t("hotels.deleteType", { name: hotel.name })}>
+              <Input
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                autoComplete="off"
+              />
+            </Field>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export function HotelsPage() {
   const { t } = useTranslation();
   const { date } = useFormat();
@@ -270,6 +381,26 @@ export function HotelsPage() {
   const p = usePagination(rows, 10, search + status);
   const planName = (id: PlanId) =>
     plans.data?.find((x) => x.id === id)?.name ?? id;
+
+  // Row actions: suspend/activate asks for confirmation first; delete opens its own pop-up.
+  const qc = useQueryClient();
+  const [toToggle, setToToggle] = useState<Hotel | null>(null);
+  const [toDelete, setToDelete] = useState<Hotel | null>(null);
+  const toggleStatus = useMutation({
+    mutationFn: (h: Hotel) =>
+      hotelService.setStatus(
+        h.id,
+        h.status === "active" ? "suspended" : "active",
+      ),
+    onSuccess: () => {
+      for (const key of ["hotels", "platform-stats"])
+        void qc.invalidateQueries({ queryKey: [key] });
+      toast.success(t("hotels.statusUpdated"));
+      setToToggle(null);
+    },
+    onError: () => toast.error(t("errors.generic")),
+  });
+
   return (
     <>
       <PageHeader
@@ -318,6 +449,7 @@ export function HotelsPage() {
                     <th className="th">{t("hotels.plan")}</th>
                     <th className="th">{t("hotels.joined")}</th>
                     <th className="th">{t("common.status")}</th>
+                    <th className="th">{t("common.actions")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -358,6 +490,48 @@ export function HotelsPage() {
                       <td className="td">
                         <StatusBadge status={h.status} />
                       </td>
+                      <td className="td">
+                        <div className="flex gap-0.5">
+                          <Link
+                            to={`/super-admin/hotels/${h.id}`}
+                            aria-label={t("common.view")}
+                            title={t("common.view")}
+                            className="rounded-md p-1.5 text-brand-600 hover:bg-slate-100"
+                          >
+                            <Eye className="size-4" />
+                          </Link>
+                          <Link
+                            to={`/super-admin/hotels/${h.id}?edit=1`}
+                            aria-label={t("common.edit")}
+                            title={t("common.edit")}
+                            className="rounded-md p-1.5 text-brand-600 hover:bg-slate-100"
+                          >
+                            <Pencil className="size-4" />
+                          </Link>
+                          <IconButton
+                            label={
+                              h.status === "active"
+                                ? t("hotels.suspend")
+                                : t("hotels.activate")
+                            }
+                            className={
+                              h.status === "active"
+                                ? "text-amber-600"
+                                : "text-green-600"
+                            }
+                            onClick={() => setToToggle(h)}
+                          >
+                            <Power className="size-4" />
+                          </IconButton>
+                          <IconButton
+                            label={t("hotels.delete")}
+                            className="text-red-500"
+                            onClick={() => setToDelete(h)}
+                          >
+                            <Trash2 className="size-4" />
+                          </IconButton>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -367,6 +541,30 @@ export function HotelsPage() {
           )}
         </QueryBoundary>
       </Card>
+
+      <ConfirmDialog
+        open={!!toToggle}
+        onClose={() => setToToggle(null)}
+        loading={toggleStatus.isPending}
+        title={
+          toToggle?.status === "active"
+            ? t("hotels.suspend")
+            : t("hotels.activate")
+        }
+        message={
+          toToggle?.status === "active"
+            ? t("hotels.suspendConfirm")
+            : t("hotels.activateConfirm")
+        }
+        confirmLabel={t("common.confirm")}
+        tone={toToggle?.status === "active" ? "danger" : "primary"}
+        onConfirm={() => toToggle && toggleStatus.mutate(toToggle)}
+      />
+      <DeleteHotelModal
+        key={toDelete?.id ?? "none"}
+        hotel={toDelete}
+        onClose={() => setToDelete(null)}
+      />
     </>
   );
 }
@@ -442,7 +640,7 @@ function HotelForm({
           ownerEmail: initial.ownerEmail,
           phone: initial.phone,
           address: initial.address,
-          planId: initial.planId,
+          planId: initial.planId as "starter" | "professional" | "enterprise",
           currency: initial.currency as "AFN" | "USD",
         }
       : {
@@ -581,13 +779,111 @@ export function NewHotelPage() {
 }
 
 // ---------------- Hotel detail ----------------
+/** Validation of the "edit owner" form. */
+const ownerSchema = z.object({
+  ownerName: z.string().trim().min(2, "validation.required"),
+  ownerEmail: z
+    .string()
+    .trim()
+    .min(1, "validation.required")
+    .email("validation.email"),
+});
+
+/**
+ * The "edit owner account" pop-up: the owner's name and LOGIN e-mail.
+ *
+ * @param hotel    the hotel whose owner is edited
+ * @param open     whether the pop-up is visible
+ * @param onClose  called on cancel or after a successful save
+ */
+function OwnerFormModal({
+  hotel,
+  open,
+  onClose,
+}: {
+  hotel: Hotel;
+  open: boolean;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors },
+  } = useForm<OwnerInput>({
+    resolver: zodResolver(ownerSchema),
+    values: { ownerName: hotel.ownerName, ownerEmail: hotel.ownerEmail },
+  });
+
+  const save = useMutation({
+    mutationFn: (v: OwnerInput) => hotelService.updateOwner(hotel.id, v),
+    onSuccess: () => {
+      for (const key of [["hotel", hotel.id], ["hotels"], ["platform-users"]])
+        void qc.invalidateQueries({ queryKey: key });
+      toast.success(t("hotels.ownerUpdated"));
+      onClose();
+    },
+    onError: (e) => {
+      if (e instanceof AppError && e.message === "email_taken")
+        setError("ownerEmail", { message: "validation.emailTaken" });
+      else toast.error(t("errors.generic"));
+    },
+  });
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t("hotels.editOwner")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            loading={save.isPending}
+            onClick={() => void handleSubmit((v) => save.mutate(v))()}
+          >
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3.5">
+        <Field
+          label={t("hotels.ownerName")}
+          required
+          error={errors.ownerName?.message}
+        >
+          <Input {...register("ownerName")} />
+        </Field>
+        <Field
+          label={t("hotels.ownerEmail")}
+          required
+          error={errors.ownerEmail?.message}
+          hint={t("hotels.ownerLoginNote")}
+        >
+          <Input dir="ltr" type="email" {...register("ownerEmail")} />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
 export function HotelDetailPage() {
   const { id = "" } = useParams();
   const { t } = useTranslation();
   const { date } = useFormat();
   const qc = useQueryClient();
-  const [editing, setEditing] = useState(false);
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const [editing, setEditing] = useState(params.get("edit") === "1"); // the list's pencil icon opens this page in edit mode
   const [confirm, setConfirm] = useState<HotelStatus | null>(null);
+  const [deleting, setDeleting] = useState(false); // delete pop-up
+  const [ownerEditing, setOwnerEditing] = useState(false); // edit-owner pop-up
+  const [resetAsk, setResetAsk] = useState(false); // reset-password confirmation
   const q = useQuery({
     queryKey: ["hotel", id],
     queryFn: () => hotelService.getHotel(id),
@@ -608,6 +904,21 @@ export function HotelDetailPage() {
       refresh();
       setConfirm(null);
       toast.success(t("hotels.statusUpdated"));
+    },
+  });
+  // New temporary password for the owner. It is shown ONCE, so the toast stays until the admin closes it.
+  const resetM = useMutation({
+    mutationFn: () => hotelService.resetOwnerPassword(id),
+    onSuccess: (password) => {
+      setResetAsk(false);
+      toast.info(t("hotels.passwordReset", { password }), {
+        duration: Infinity,
+        closeButton: true,
+      });
+    },
+    onError: () => {
+      setResetAsk(false);
+      toast.error(t("errors.generic"));
     },
   });
   const planM = useMutation({
@@ -642,6 +953,14 @@ export function HotelDetailPage() {
                 {h.status === "active"
                   ? t("hotels.suspend")
                   : t("hotels.activate")}
+              </Button>
+              <Button
+                variant="secondary"
+                className="text-red-600"
+                onClick={() => setDeleting(true)}
+              >
+                <Trash2 className="size-4" />
+                {t("hotels.delete")}
               </Button>
             </>
           )
@@ -679,11 +998,27 @@ export function HotelDetailPage() {
                 </dl>
               </SectionCard>
               <div className="space-y-5">
-                <SectionCard title={t("hotels.ownerInfo")}>
+                <SectionCard title={t("hotels.ownerAccount")}>
                   <p className="font-medium">{h.ownerName}</p>
                   <p className="text-sm text-muted ltr-isolate">
                     {h.ownerEmail}
                   </p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      variant="secondary"
+                      onClick={() => setOwnerEditing(true)}
+                    >
+                      <Pencil className="size-4" />
+                      {t("hotels.editOwner")}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setResetAsk(true)}
+                    >
+                      <KeyRound className="size-4" />
+                      {t("hotels.resetPassword")}
+                    </Button>
+                  </div>
                 </SectionCard>
                 <SectionCard
                   title={t("hotels.plan")}
@@ -705,6 +1040,28 @@ export function HotelDetailPage() {
             </div>
           ))}
       </QueryBoundary>
+      {h && (
+        <OwnerFormModal
+          hotel={h}
+          open={ownerEditing}
+          onClose={() => setOwnerEditing(false)}
+        />
+      )}
+      <ConfirmDialog
+        open={resetAsk}
+        onClose={() => setResetAsk(false)}
+        loading={resetM.isPending}
+        title={t("hotels.resetPassword")}
+        message={t("hotels.resetConfirm", { name: h?.ownerName ?? "" })}
+        confirmLabel={t("common.confirm")}
+        tone="primary"
+        onConfirm={() => resetM.mutate()}
+      />
+      <DeleteHotelModal
+        hotel={deleting ? (h ?? null) : null}
+        onClose={() => setDeleting(false)}
+        onDeleted={() => navigate("/super-admin/hotels")}
+      />
       <ConfirmDialog
         open={!!confirm}
         onClose={() => setConfirm(null)}
@@ -799,9 +1156,123 @@ export function UsersPage() {
 }
 
 // ---------------- Plans ----------------
+/** Validation of the plan form. Texts like 'validation.required' are translation keys. */
+const planSchema = z.object({
+  name: z.string().trim().min(2, "validation.required"),
+  priceMonthly: z.number("validation.number").min(0, "validation.positive"),
+  maxUsers: z
+    .number("validation.number")
+    .int("validation.number")
+    .min(1, "validation.positive"),
+});
+type PlanValues = z.infer<typeof planSchema>;
+
+/**
+ * The "add plan" / "edit plan" pop-up.
+ *
+ * @param open     whether the pop-up is visible
+ * @param plan     the plan being edited, or undefined to create a new one
+ * @param onClose  called when the user cancels or after a successful save
+ */
+function PlanFormModal({
+  open,
+  plan,
+  onClose,
+}: {
+  open: boolean;
+  plan?: Plan;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setError,
+    formState: { errors },
+  } = useForm<PlanValues>({
+    resolver: zodResolver(planSchema),
+    values: plan
+      ? {
+          name: plan.name,
+          priceMonthly: plan.priceMonthly,
+          maxUsers: plan.maxUsers,
+        }
+      : { name: "", priceMonthly: 0, maxUsers: 1 },
+  });
+
+  // One mutation for both cases: edit when a plan was given, create otherwise.
+  const save = useMutation({
+    mutationFn: (v: PlanInput) =>
+      plan ? hotelService.updatePlan(plan.id, v) : hotelService.createPlan(v),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["plans"] }); // reload every list that shows plans
+      toast.success(t(plan ? "plans.updated" : "plans.created"));
+      reset();
+      onClose();
+    },
+    onError: (e) => {
+      if (e instanceof AppError && e.message === "plan_name_taken")
+        setError("name", { message: "plans.nameTaken" });
+      else toast.error(t("errors.generic"));
+    },
+  });
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t(plan ? "plans.edit" : "plans.add")}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            loading={save.isPending}
+            onClick={() => void handleSubmit((v) => save.mutate(v))()}
+          >
+            {t("common.save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3.5">
+        <Field label={t("plans.name")} required error={errors.name?.message}>
+          <Input {...register("name")} />
+        </Field>
+        <Field
+          label={t("plans.price")}
+          required
+          error={errors.priceMonthly?.message}
+        >
+          <Input
+            type="number"
+            step="any"
+            {...register("priceMonthly", { valueAsNumber: true })}
+          />
+        </Field>
+        <Field
+          label={t("plans.maxUsersLabel")}
+          required
+          error={errors.maxUsers?.message}
+        >
+          <Input
+            type="number"
+            {...register("maxUsers", { valueAsNumber: true })}
+          />
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
+/** Super Admin > Plans: the plan cards, with add, edit and delete. */
 export function PlansPage() {
   const { t } = useTranslation();
   const { money, num } = useFormat();
+  const qc = useQueryClient();
   const plans = useQuery({
     queryKey: ["plans"],
     queryFn: hotelService.getPlans,
@@ -810,13 +1281,64 @@ export function PlansPage() {
     queryKey: ["hotels"],
     queryFn: hotelService.getHotels,
   });
+
+  // `editing`: the plan in the pop-up. null = closed, 'new' = creating, a Plan = editing it.
+  const [editing, setEditing] = useState<Plan | "new" | null>(null);
+  const [toDelete, setToDelete] = useState<Plan | null>(null);
+
+  const remove = useMutation({
+    mutationFn: (id: string) => hotelService.deletePlan(id),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["plans"] });
+      toast.success(t("plans.deleted"));
+      setToDelete(null);
+    },
+    onError: (e) => {
+      toast.error(
+        e instanceof AppError && e.message === "plan_in_use"
+          ? t("plans.inUse")
+          : t("errors.generic"),
+      );
+      setToDelete(null);
+    },
+  });
+
   return (
     <>
-      <PageHeader title={t("nav.plans")} subtitle={t("plans.subtitle")} />
+      <PageHeader
+        title={t("nav.plans")}
+        subtitle={t("plans.subtitle")}
+        actions={
+          <Button onClick={() => setEditing("new")}>
+            <Plus className="size-4" />
+            {t("plans.add")}
+          </Button>
+        }
+      />
       <QueryBoundary queries={[plans, hotels]}>
         <div className="grid gap-5 md:grid-cols-3">
           {(plans.data ?? []).map((p) => (
-            <SectionCard key={p.id} title={p.name}>
+            <SectionCard
+              key={p.id}
+              title={p.name}
+              action={
+                <div className="flex gap-0.5">
+                  <IconButton
+                    label={t("common.edit")}
+                    onClick={() => setEditing(p)}
+                  >
+                    <Pencil className="size-4" />
+                  </IconButton>
+                  <IconButton
+                    label={t("common.delete")}
+                    className="text-red-500"
+                    onClick={() => setToDelete(p)}
+                  >
+                    <Trash2 className="size-4" />
+                  </IconButton>
+                </div>
+              }
+            >
               <p className="text-3xl font-bold">
                 {money(p.priceMonthly).replace(/^AFN\s|\sAFN$/, "")}
                 <span className="text-sm font-normal text-muted">
@@ -839,19 +1361,146 @@ export function PlansPage() {
         </div>
         <p className="mt-4 text-xs text-muted">{t("plans.note")}</p>
       </QueryBoundary>
+
+      {/* key = the plan id, so the form starts fresh each time it is opened for a different plan. */}
+      <PlanFormModal
+        key={editing && editing !== "new" ? editing.id : "new"}
+        open={editing !== null}
+        plan={editing && editing !== "new" ? editing : undefined}
+        onClose={() => setEditing(null)}
+      />
+      <ConfirmDialog
+        open={!!toDelete}
+        onClose={() => setToDelete(null)}
+        loading={remove.isPending}
+        title={t("plans.deleteTitle")}
+        message={t("plans.deleteConfirm", { name: toDelete?.name ?? "" })}
+        confirmLabel={t("common.delete")}
+        onConfirm={() => toDelete && remove.mutate(toDelete.id)}
+      />
     </>
   );
 }
 
 // ---------------- Platform settings ----------------
+/** Validation of the settings form. */
+const settingsSchema = z.object({
+  platformName: z.string().trim().min(2, "validation.required"),
+  supportEmail: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || /^\S+@\S+\.\S+$/.test(v), "validation.email"),
+  supportPhone: z.string().trim(),
+  defaultCurrency: z.enum(["AFN", "USD"]),
+  defaultPlanId: z.string().min(1, "validation.required"),
+  trialDays: z
+    .number("validation.number")
+    .int("validation.number")
+    .min(0, "validation.positive")
+    .max(365, "validation.number"),
+});
+
+/** Super Admin > Settings: platform name, support contacts and defaults, saved on the server. */
 export function PlatformSettingsPage() {
   const { t } = useTranslation();
+  const qc = useQueryClient();
+  const settings = useQuery({
+    queryKey: ["platform-settings"],
+    queryFn: hotelService.getPlatformSettings,
+  });
+  const plans = useQuery({
+    queryKey: ["plans"],
+    queryFn: hotelService.getPlans,
+  });
+
+  // `values` fills the form as soon as the settings have loaded.
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isDirty },
+  } = useForm<PlatformSettings>({
+    resolver: zodResolver(settingsSchema),
+    values: settings.data,
+  });
+
+  const save = useMutation({
+    mutationFn: (v: PlatformSettings) => hotelService.updatePlatformSettings(v),
+    onSuccess: (saved) => {
+      qc.setQueryData(["platform-settings"], saved);
+      toast.success(t("superAdmin.settingsSaved"));
+    },
+    onError: () => toast.error(t("errors.generic")),
+  });
+
   return (
     <>
       <PageHeader
         title={t("nav.settings")}
         subtitle={t("superAdmin.settingsSubtitle")}
       />
+      <QueryBoundary queries={[settings, plans]}>
+        <form
+          onSubmit={handleSubmit((v) => save.mutate(v))}
+          noValidate
+          className="mb-5"
+        >
+          <SectionCard title={t("superAdmin.settingsTitle")}>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label={t("superAdmin.platformName")}
+                required
+                error={errors.platformName?.message}
+              >
+                <Input {...register("platformName")} />
+              </Field>
+              <Field
+                label={t("superAdmin.supportEmail")}
+                error={errors.supportEmail?.message}
+              >
+                <Input dir="ltr" type="email" {...register("supportEmail")} />
+              </Field>
+              <Field label={t("superAdmin.supportPhone")}>
+                <Input dir="ltr" {...register("supportPhone")} />
+              </Field>
+              <Field
+                label={t("superAdmin.trialDays")}
+                hint={t("superAdmin.trialDaysHint")}
+                error={errors.trialDays?.message}
+              >
+                <Input
+                  type="number"
+                  {...register("trialDays", { valueAsNumber: true })}
+                />
+              </Field>
+              <Field label={t("superAdmin.defaultCurrency")}>
+                <Select {...register("defaultCurrency")}>
+                  <option value="AFN">AFN</option>
+                  <option value="USD">USD</option>
+                </Select>
+              </Field>
+              <Field label={t("superAdmin.defaultPlan")}>
+                <Select {...register("defaultPlanId")}>
+                  {(plans.data ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <Button
+                type="submit"
+                loading={save.isPending}
+                disabled={!isDirty}
+              >
+                {t("common.save")}
+              </Button>
+            </div>
+          </SectionCard>
+        </form>
+      </QueryBoundary>
+
       <SectionCard title={t("superAdmin.prototypeConfig")}>
         <dl className="grid gap-4 text-sm sm:grid-cols-2">
           <div>

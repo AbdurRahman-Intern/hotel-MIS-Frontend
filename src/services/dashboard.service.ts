@@ -1,6 +1,7 @@
 import { api } from '@/lib/axios'
 import { bookingService } from './bookings.service'
 import { inventoryService } from './inventory.service'
+import { menuService } from './menus.service'
 import { employeeService, expenseService, incomeService, loanService, salaryService } from './resources.service'
 import { bookingFoodCost, calcBookingTotals, calcLoan, calcSalary, isRevenueBooking, stockStatus, stockValue, sum } from '@/lib/domain'
 import type { DashboardStatistics } from '@/types'

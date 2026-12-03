@@ -7,8 +7,8 @@ import { CalendarDays, ClipboardList, Pencil, Phone, Printer, Plus, User, XCircl
 import { bookingService } from '@/services/bookings.service'
 import { getProfitLoss } from '@/services/profit-loss.service'
 import { useFormat } from '@/hooks/useFormat'
-import { useInvalidate, useMenus } from '@/hooks/queries'
-import { calcBookingTotals } from '@/lib/domain'
+import { useInvalidate, useItems, useMenus, useMovements } from '@/hooks/queries'
+import { bookingFoodCost, calcBookingTotals } from '@/lib/domain'
 import { Button, ConfirmDialog, Field, Input, LinkButton, Modal, StatusBadge } from '@/components/ui'
 import type { Booking } from '@/types'
 
@@ -19,7 +19,7 @@ function Row({ k, v, strong }: { k: string; v: React.ReactNode; strong?: boolean
 export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking; onChanged?: () => void }) {
   const { t } = useTranslation()
   const { money, num, date } = useFormat()
-  const menus = useMenus()
+  const menus = useMenus(); const stockItems = useItems(); const moves = useMovements()
   const invalidate = useInvalidate()
   const [payOpen, setPayOpen] = useState(false)
   const [amount, setAmount] = useState('')
@@ -40,6 +40,8 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   )
   const menu = menus.data?.find((m) => m.id === b.menuId)
   const canceled = b.status === 'cancelled'
+  const food = bookingFoodCost(b, menus.data ?? [], stockItems.data ?? [], moves.data ?? [])
+  const left = totals.estimatedTotal - food.cost
 
   const payM = useMutation({
     mutationFn: () => bookingService.addPayment(b.id, Number(amount), new Date().toISOString().slice(0, 10)),
@@ -47,7 +49,7 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   })
   const cancelM = useMutation({
     mutationFn: () => bookingService.cancelBooking(b.id),
-    onSuccess: async () => { await invalidate('bookings'); toast.success(t('bookings.cancelled')); setCancelOpen(false); onChanged?.() },
+    onSuccess: async () => { await invalidate('bookings', 'items', 'movements'); toast.success(t('bookings.cancelled')); setCancelOpen(false); onChanged?.() },
   })
   const payValid = Number(amount) > 0 && Number(amount) <= totals.remaining
 

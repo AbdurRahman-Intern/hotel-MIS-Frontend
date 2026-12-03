@@ -22,8 +22,17 @@ const nav: NavItem[] = [
 ]
 
 export function HotelOwnerLayout() {
-  const { t } = useTranslation()
+  const { t } = useTranslation();
   // Workspace identity comes from the tenant bound to the session, never from the URL.
-  const { data: hotel } = useOwnHotel()
-  return <AppShell nav={nav} accent="brand" brandTitle={hotel?.name ?? '…'} brandSubtitle={t('hotel.workspace')} searchTo="/hotel/bookings" searchPlaceholder={t('bookings.searchPlaceholder')} />
+  const { data: hotel } = useOwnHotel();
+  return (
+    <AppShell
+      nav={nav}
+      accent="brand"
+      brandTitle={hotel?.name ?? "…"}
+      brandSubtitle={t("hotel.workspace")}
+      searchTo="/hotel/bookings"
+      searchPlaceholder={t("bookings.searchPlaceholder")}
+    />
+  );
 }
