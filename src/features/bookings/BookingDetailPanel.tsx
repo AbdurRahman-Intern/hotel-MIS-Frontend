@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { CalendarDays, ClipboardList, Pencil, Phone, Printer, Plus, User, XCircle } from 'lucide-react'
+import { CalendarDays, ClipboardList, Pencil, Phone, Printer, Plus, User, XCircle,PackagePlus } from 'lucide-react'
 import { bookingService } from '@/services/bookings.service'
+import { getProfitLoss } from '@/services/profit-loss.service'
 import { useFormat } from '@/hooks/useFormat'
 import { useInvalidate, useItems, useMenus, useMovements } from '@/hooks/queries'
 import { bookingFoodCost, calcBookingTotals } from '@/lib/domain'
@@ -23,7 +24,20 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   const [payOpen, setPayOpen] = useState(false)
   const [amount, setAmount] = useState('')
   const [cancelOpen, setCancelOpen] = useState(false)
+  // Actual attendance affects billing; Hawala always uses booked guestCount.
+  const billingGuests = b.actualGuestCount ?? b.guestCount
   const totals = calcBookingTotals(b)
+  // Use the server's report so this booking profit agrees with Dashboard/Profit & Loss.
+  const [eventYear, eventMonth] = b.eventDate.split('-').map(Number)
+  const profitQ = useQuery({
+    queryKey: ['profit-loss', b.tenantId, eventYear, eventMonth],
+    queryFn: () => getProfitLoss(eventYear, eventMonth),
+    enabled: b.status !== 'cancelled' && b.status !== 'draft',
+    staleTime: 0,
+  })
+  const weddingProfit = profitQ.data?.bookings.find(
+    (row) => row.reference === b.reference && row.eventDate === b.eventDate,
+  )
   const menu = menus.data?.find((m) => m.id === b.menuId)
   const canceled = b.status === 'cancelled'
   const food = bookingFoodCost(b, menus.data ?? [], stockItems.data ?? [], moves.data ?? [])
@@ -56,6 +70,8 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
         <Row k={t('bookings.shift')} v={t(`shift.${b.shift}`)} />
         <Row k={t('bookings.eventType')} v={t(`eventTypes.${b.eventType}`)} />
         <Row k={t('bookings.guests')} v={num(b.guestCount)} />
+        <Row k="تعداد واقعی مهمانان" v={b.actualGuestCount == null ? 'ثبت نشده' : num(b.actualGuestCount)} />
+        <Row k="تعداد مهمانان برای حساب" v={num(billingGuests)} />
         <Row k={t('bookings.hall')} v={b.hallName} />
       </div>
       <div className="rounded-lg border border-line p-3">
@@ -76,19 +92,33 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
         <Row k={t('bookings.remaining')} v={<span className={totals.remaining > 0 ? 'text-red-600' : 'text-emerald-600'}>{money(totals.remaining)}</span>} strong />
         <p className="mt-2 text-[11px] text-muted">{t('bookings.estimateNote')}</p>
       </div>
-      {!canceled && b.menuId && (
-        <div className="rounded-lg border border-line p-3" data-testid="booking-food">
+      {weddingProfit && (
+        <div className="rounded-lg border border-line p-3" data-testid="booking-profit">
           <p className="mb-1 text-sm font-semibold">{t('profit.perBookingShort')}</p>
-          <Row k={t('profit.bookingValue')} v={money(totals.estimatedTotal)} />
-          <Row k={`− ${t('profit.foodServed')}${food.issued ? '' : ' *'}`} v={money(food.cost)} />
-          <Row k={t('profit.remaining')} v={<span className={left < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(left)}</span>} strong />
-          {!food.issued && <p className="mt-1 text-[11px] text-muted">* {t('profit.estimateHint')}</p>}
-        </div>)}
+          <Row k={t('profit.bookingValue')} v={money(weddingProfit.bookedTotal)} />
+          <Row k={`− ${t('profit.foodServed')}`} v={money(weddingProfit.foodCost)} />
+          <Row k={t('profit.remaining')}
+            v={<span className={weddingProfit.remaining < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(weddingProfit.remaining)}</span>}
+            strong />
+          {!weddingProfit.foodIssued && <p className="text-xs text-muted">{t('profit.estimateHint')}</p>}
+        </div>
+      )}
       {b.notes && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{b.notes}</p>}
       <div className="no-print flex flex-wrap gap-2">
         {!canceled && <LinkButton to={`/hotel/bookings/${b.id}/edit`} variant="secondary"><Pencil className="size-4" />{t('common.edit')}</LinkButton>}
         <Button variant="secondary" onClick={() => window.print()}><Printer className="size-4" />{t('common.print')}</Button>
         <Link to={`/hotel/bookings/${b.id}/hawala`} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-700"><ClipboardList className="size-4" />{t('nav.hawala')}</Link>
+        <Link to={`/hotel/bookings/${b.id}/hawala-report`} className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink hover:bg-slate-50"><Printer className="size-4" />Hawala Expenses & Profit Report</Link>
+        {/* Additional warehouse issue during the wedding */}
+{!canceled && b.status !== 'draft' && (
+  <Link
+    to={`/hotel/bookings/${b.id}/extra-issue`}
+    className="inline-flex items-center gap-2 rounded-lg border border-line bg-white px-3.5 py-2 text-sm font-medium text-ink hover:bg-slate-50"
+  >
+    <PackagePlus className="size-4" />
+    حواله اضافی گدام
+  </Link>
+)}
         {!canceled && totals.remaining > 0 && <Button variant="success" onClick={() => setPayOpen(true)}><Plus className="size-4" />{t('bookings.addPayment')}</Button>}
         {!canceled && b.status !== 'completed' && <Button variant="ghost" className="text-red-600" onClick={() => setCancelOpen(true)}><XCircle className="size-4" />{t('bookings.cancel')}</Button>}
       </div>

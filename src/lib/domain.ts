@@ -14,10 +14,10 @@ export interface BookingTotals {
   remaining: number
 }
 
-type BookingPricing = Pick<Booking, 'guestCount' | 'foodPricePerPerson' | 'photographyPrice' | 'decorationPrice' | 'serviceCharge' | 'otherCharges' | 'discount' | 'advancePaid'> & { payments?: Booking['payments'] }
+type BookingPricing = Pick<Booking, 'guestCount' | 'foodPricePerPerson' | 'photographyPrice' | 'decorationPrice' | 'serviceCharge' | 'otherCharges' | 'discount' | 'advancePaid'> & { payments?: Booking['payments']; actualGuestCount?: number | null }
 
 export function calcBookingTotals(b: BookingPricing): BookingTotals {
-  const foodTotal = b.guestCount * b.foodPricePerPerson
+  const foodTotal = (b.actualGuestCount ?? b.guestCount) * b.foodPricePerPerson
   const subtotal = foodTotal + b.photographyPrice + b.decorationPrice + b.serviceCharge + b.otherCharges
   const estimatedTotal = Math.max(0, subtotal - b.discount)
   const received = b.advancePaid + sum((b.payments ?? []).map((p) => p.amount))

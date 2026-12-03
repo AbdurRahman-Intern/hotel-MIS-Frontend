@@ -1,7 +1,6 @@
 import { api } from '@/lib/axios'
 import { bookingService } from './bookings.service'
 import { inventoryService } from './inventory.service'
-import { menuService } from './menus.service'
 import { employeeService, expenseService, incomeService, salaryService } from './resources.service'
 import { bookingFoodCost, buildRequisition, calcBookingTotals, calcSalary, isRevenueBooking, round2, sum } from '@/lib/domain'
 import type { ProfitLossReport } from '@/types'
@@ -35,7 +34,7 @@ export async function getProfitLoss(year: number, month: number | null): Promise
 async function buildLocally(year: number, month: number | null): Promise<ProfitLossReport> {
   const [bookings, items, employees, expenses, income, salaries, movements, menus] = await Promise.all([
     bookingService.getBookings(), inventoryService.getItems(), employeeService.getEmployees(), expenseService.getExpenses(),
-    incomeService.getIncome(), salaryService.getPayments(), inventoryService.getMovements(), menuService.getMenus(),
+    incomeService.getIncome(), salaryService.getPayments(), inventoryService.getMovements(), bookingService.getMenus(),
   ])
   const prefix = month ? `${year}-${String(month).padStart(2, '0')}` : String(year)
   const inPeriod = (d: string) => d.startsWith(prefix)
@@ -43,7 +42,7 @@ async function buildLocally(year: number, month: number | null): Promise<ProfitL
   // Bookings: value, food served from stock, what remains
   const bookingRows = bookings.filter(isRevenueBooking).filter((b) => inPeriod(b.eventDate)).sort((a, b) => a.eventDate.localeCompare(b.eventDate))
     .map((b) => {
-      const c = calcBookingTotals(b)
+      const c = calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount })
       const food = bookingFoodCost(b, menus, items, movements)
       // Items behind the food cost: what was issued (grouped by item) or, if not issued yet, the estimate.
       const out = movements.filter((m) => m.type === 'out' && m.bookingId === b.id)

@@ -74,6 +74,7 @@ export interface Booking extends TenantOwned {
   eventDate: string // ISO date
   shift: Shift
   guestCount: number
+  actualGuestCount: number | null
   hallName: string
   menuId: string
   foodPricePerPerson: number
@@ -94,6 +95,9 @@ export interface MenuIngredient {
   inventoryItemId: string
   /** Quantity per guest, expressed in the inventory item's unit (e.g. 0.4 kg). */
   perPerson: number
+  formulaType?: 'per_guest' | 'per_wedding' | 'guest_range'
+  fixedQuantity?: number | null
+  ranges?: { minGuests: number; maxGuests: number | null; perPerson: number }[]
 }
 
 export interface Menu extends TenantOwned {
@@ -288,20 +292,6 @@ export interface DashboardStatistics {
   todayBookings: number
 }
 
-/** What happened to the warehouse when a booking was saved (the server or the demo does this automatically). */
-export interface RequisitionResult {
-  /** issued = items taken out of stock; shortage = not enough stock, nothing taken; draft/none = nothing to take */
-  status: 'issued' | 'shortage' | 'draft' | 'none'
-  shortages: { name: string; unit: string; required: number; available: number }[]
-}
-
-/**
- * Detailed profit / loss for one month or one year (GET /reports/profit-loss).
- *   per booking:   remaining = booking value - food served from stock (at stock price)
- *   bookingsProfit = sum of what remains of every booking
- *   profit         = bookingsProfit + external income - expenses - salaries     (negative = loss)
- * Stock BOUGHT is shown for information only.
- */
 export interface ProfitLossReport {
   period: 'month' | 'year'
   year: number

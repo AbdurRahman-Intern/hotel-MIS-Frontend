@@ -19,7 +19,6 @@ import type { TFunction } from 'i18next'
 
 /** Suggested categories. The owner can also TYPE any other category (the field accepts free text). */
 export const EXPENSE_CATEGORIES = ['Utilities', 'Fuel', 'Gas', 'Office Supplies', 'Maintenance', 'Internet', 'Transport', 'Rent', 'Miscellaneous'] as const
-/** Shows a translated name for the usual categories and the typed text for custom ones. */
 export const categoryLabel = (t: TFunction, c: string): string => (EXPENSE_CATEGORIES as readonly string[]).includes(c) ? t(`expCat.${c}`) : c
 const tone: Record<string, 'amber' | 'red' | 'blue' | 'purple' | 'green' | 'teal' | 'gray'> = { Utilities: 'amber', Fuel: 'red', Gas: 'red', 'Office Supplies': 'blue', Maintenance: 'purple', Internet: 'green', Transport: 'red', Rent: 'amber', Miscellaneous: 'gray' }
 

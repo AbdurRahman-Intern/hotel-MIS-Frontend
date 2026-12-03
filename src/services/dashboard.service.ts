@@ -36,7 +36,7 @@ export async function getHotelDashboard(year = new Date().getFullYear()): Promis
 async function computeDashboardLocally(year: number): Promise<DashboardStatistics> {
   const [bookings, items, employees, expenses, income, loans, salaries, movements, menus] = await Promise.all([
     bookingService.getBookings(), inventoryService.getItems(), employeeService.getEmployees(),
-    expenseService.getExpenses(), incomeService.getIncome(), loanService.getLoans(), salaryService.getPayments(), inventoryService.getMovements(), menuService.getMenus(),
+    expenseService.getExpenses(), incomeService.getIncome(), loanService.getLoans(), salaryService.getPayments(), inventoryService.getMovements(), bookingService.getMenus(),
   ])
   // Food served from stock per booking: real (issued) or an estimate (recipe x guests x stock price).
   const food = new Map(bookings.map((b) => [b.id, bookingFoodCost(b, menus, items, movements).cost]))
@@ -48,9 +48,9 @@ async function computeDashboardLocally(year: number): Promise<DashboardStatistic
     const key = `${year}-${String(i + 1).padStart(2, '0')}`
     const mb = live.filter((b) => b.eventDate.startsWith(key))
     const external = sum(income.filter((x) => x.date.startsWith(key)).map((x) => x.amount))
-    const cash = sum(mb.map((b) => calcBookingTotals(b).received)) + external
+    const cash = sum(mb.map((b) => calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount }).received)) + external
     // The profit logic: per booking, value - food served from stock; then add the rest.
-    const bookingRevenue = sum(mb.map((b) => calcBookingTotals(b).estimatedTotal))
+    const bookingRevenue = sum(mb.map((b) => calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount }).estimatedTotal))
     const foodCost = sum(mb.map((b) => food.get(b.id) ?? 0))
     const monthExpenses = expenses.filter((x) => x.date.startsWith(key))
     const spent = sum(monthExpenses.map((x) => x.amount))
@@ -107,7 +107,7 @@ async function computeDashboardLocally(year: number): Promise<DashboardStatistic
     lowStock: items.filter((i) => stockStatus(i) !== 'in_stock').slice(0, 5),
     upcoming: upcoming.slice(0, 5),
     eventDistribution: [...types.entries()].map(([type, count]) => ({ type, count })),
-    pendingPayments: sum(live.filter(isRevenueBooking).map((b) => calcBookingTotals(b).remaining)),
+    pendingPayments: sum(live.filter(isRevenueBooking).map((b) => calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount }).remaining)),
     pendingBookings: bookings.filter((b) => b.status === 'pending').length,
     upcomingGuests: sum(upcoming.map((b) => b.guestCount)),
     todayBookings: live.filter((b) => b.eventDate === today).length,
