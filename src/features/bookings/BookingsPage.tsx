@@ -19,22 +19,21 @@
  *   calcBookingTotals  -> money maths: total, received, remaining (src/lib/domain.ts)
  *   The server never sends totals; every screen calculates them with the SAME function.
  *
- * TODO ideas for beginners: add a "Hall" filter, add a CSV export button, close the drawer with the Escape key.
+ * The filter bar has a Hall filter, the Export button saves the filtered list as a CSV file (Excel), and Esc closes the drawer.
  */
 
 // ---------------------------------------------------------------------------------------------
 // A. IMPORTS
 // ---------------------------------------------------------------------------------------------
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useMutation } from "@tanstack/react-query";
-import { toast } from "sonner";
 import {
   CalendarCheck,
   CalendarDays,
   CalendarHeart,
   Clock,
+  Download,
   Eye,
   FileText,
   Pencil,
@@ -44,13 +43,12 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { useBookings, useInvalidate } from "@/hooks/queries";
+import { useBookings, useHalls, useInvalidate } from "@/hooks/queries";
 import { useFormat } from "@/hooks/useFormat";
-import { bookingService } from "@/services/bookings.service";
 import { calcBookingTotals, isRevenueBooking, sum } from "@/lib/domain";
 import {
   Card,
-  ConfirmDialog,
+  Button,
   EmptyState,
   IconButton,
   Input,
@@ -66,6 +64,8 @@ import {
   usePagination,
 } from "@/components/ui";
 import { BookingDetailPanel } from "./BookingDetailPanel";
+import { CancelBookingModal } from "./CancelBookingModal";
+import { saveBlob, toCsv } from "@/services/data-tools.service";
 import type { Booking } from "@/types";
 
 // ---------------------------------------------------------------------------------------------
@@ -90,6 +90,7 @@ type Filters = {
   search: string;
   status: string;
   type: string;
+  hall: string;
   from: string; // 'YYYY-MM-DD'
   to: string; // 'YYYY-MM-DD'
 };
@@ -114,6 +115,7 @@ function filterBookings(bookings: Booking[], filters: Filters): Booking[] {
           .includes(text);
       const matchesStatus = !filters.status || b.status === filters.status;
       const matchesType = !filters.type || b.eventType === filters.type;
+      const matchesHall = !filters.hall || b.hallName === filters.hall;
       // Dates are 'YYYY-MM-DD' text, so comparing them as text also compares them as dates.
       const matchesFrom = !filters.from || b.eventDate >= filters.from;
       const matchesTo = !filters.to || b.eventDate <= filters.to;
@@ -122,6 +124,7 @@ function filterBookings(bookings: Booking[], filters: Filters): Booking[] {
         matchesSearch &&
         matchesStatus &&
         matchesType &&
+        matchesHall &&
         matchesFrom &&
         matchesTo
       );
@@ -204,6 +207,7 @@ function FilterBar({
   onChange: (change: Partial<Filters>) => void;
 }) {
   const { t } = useTranslation();
+  const halls = useHalls().data ?? [];
 
   return (
     <div className="flex flex-wrap items-center gap-3 border-b border-line p-4">
@@ -238,6 +242,21 @@ function FilterBar({
         {EVENT_TYPES.map((s) => (
           <option key={s} value={s}>
             {t(`eventTypes.${s}`)}
+          </option>
+        ))}
+      </Select>
+
+      <Select
+        value={filters.hall}
+        onChange={(e) => onChange({ hall: e.target.value })}
+        className="w-40"
+        aria-label={t("bookings.hall")}
+        data-testid="hall-filter"
+      >
+        <option value="">{t("bookings.allHalls")}</option>
+        {halls.map((h) => (
+          <option key={h.id} value={h.name}>
+            {h.name}
           </option>
         ))}
       </Select>
@@ -447,6 +466,7 @@ export function BookingsPage() {
     search: searchParams.get("q") ?? "",
     status: "",
     type: "",
+    hall: "",
     from: "",
     to: "",
   });
@@ -463,15 +483,15 @@ export function BookingsPage() {
   const allBookings = bookingsQuery.data ?? [];
 
   // ---- 3. Cancel action ------------------------------------------------------------------------
-  // useMutation = "an action that changes data on the server" (here: cancel a booking).
-  const cancelMutation = useMutation({
-    mutationFn: (id: string) => bookingService.cancelBooking(id),
-    onSuccess: async () => {
-      await refreshData("bookings"); // reload the list so the status shows "cancelled"
-      toast.success(t("bookings.cancelled")); // small success message
-      setBookingToCancel(null); // close the confirmation dialog
-    },
-  });
+  // The CancelBookingModal asks how much cash is refunded, cancels, and reloads the data itself.
+  const [exporting, setExporting] = useState(false);
+
+  // Esc closes the details drawer.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSelectedId(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // ---- 4. Work out what to display -------------------------------------------------------------
   // useMemo = only filter again when the list or a filter really changed (saves work on every redraw).
@@ -498,6 +518,15 @@ export function BookingsPage() {
         subtitle={t("bookings.subtitle")}
         actions={
           <>
+            <Button variant="secondary" loading={exporting} data-testid="bookings-export" onClick={() => {
+              setExporting(true);
+              const rows = filteredBookings.map((b) => { const tt = calcBookingTotals(b); return { reference: b.reference, client: b.clientName, phone: b.clientPhone, type: b.eventType, date: b.eventDate, shift: b.shift, hall: b.hallName, guests: b.guestCount, status: b.status, total: tt.estimatedTotal, received: tt.received, remaining: tt.remaining }; });
+              saveBlob(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }), `bookings-${new Date().toISOString().slice(0, 10)}.csv`);
+              setExporting(false);
+            }}>
+              <Download className="size-4" />
+              {t("common.export")}
+            </Button>
             <LinkButton to="/hotel/bookings/calendar" variant="secondary">
               <CalendarDays className="size-4" />
               {t("nav.calendar")}
@@ -554,19 +583,11 @@ export function BookingsPage() {
         />
       )}
 
-      {/* "Are you sure?" dialog for cancelling. It is open while bookingToCancel holds a booking. */}
-      <ConfirmDialog
-        open={!!bookingToCancel}
+      {/* Cancel dialog (asks for the cash refund). It is open while bookingToCancel holds a booking. */}
+      <CancelBookingModal
+        booking={bookingToCancel}
         onClose={() => setBookingToCancel(null)}
-        loading={cancelMutation.isPending}
-        title={t("bookings.cancel")}
-        message={t("bookings.cancelConfirm", {
-          name: bookingToCancel?.clientName ?? "",
-        })}
-        confirmLabel={t("bookings.cancelYes")}
-        onConfirm={() =>
-          bookingToCancel && cancelMutation.mutate(bookingToCancel.id)
-        }
+        onDone={() => { void refreshData("bookings"); }}
       />
     </>
   );

@@ -1,3 +1,4 @@
+import { localToday } from "@/lib/domain";
 import { useState } from "react";
 import {
   Link,
@@ -1036,6 +1037,7 @@ export function HotelDetailPage() {
                     ))}
                   </Select>
                 </SectionCard>
+                <SubscriptionCard hotel={h} onChanged={refresh} />
               </div>
             </div>
           ))}
@@ -1521,5 +1523,39 @@ export function PlatformSettingsPage() {
         </p>
       </SectionCard>
     </>
+  );
+}
+
+/**
+ * SubscriptionCard  -  CASH billing. The hotel pays the platform in cash; the Super Admin then extends the last day.
+ * A hotel whose last day has passed can not sign in or use the system (HTTP 402) until it is extended.
+ */
+function SubscriptionCard({ hotel, onChanged }: { hotel: Hotel; onChanged: () => void }) {
+  const { t } = useTranslation();
+  const { date } = useFormat();
+  const [day, setDay] = useState(hotel.subscriptionEndsAt ?? "");
+  const save = useMutation({
+    mutationFn: (value: string | null) => hotelService.updateHotel(hotel.id, { subscriptionEndsAt: value }),
+    onSuccess: () => { onChanged(); toast.success(t("hotels.subscriptionSaved")); },
+  });
+  /** +30 days from the later of today and the current end date. */
+  const extend = () => {
+    const base = hotel.subscriptionEndsAt && hotel.subscriptionEndsAt > localToday() ? hotel.subscriptionEndsAt : localToday();
+    const d = new Date(base + "T00:00:00"); d.setDate(d.getDate() + 30);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    setDay(iso); save.mutate(iso);
+  };
+  const left = hotel.daysLeft;
+  return (
+    <SectionCard title={t("hotels.subscription")} subtitle={t("hotels.subscriptionHint")}>
+      <p data-testid="sub-status" className={left != null && left < 0 ? "mb-3 text-sm font-semibold text-red-600" : "mb-3 text-sm"}>
+        {hotel.subscriptionEndsAt ? `${t("hotels.endsOn")}: ${date(hotel.subscriptionEndsAt)} · ${left != null && left < 0 ? t("hotels.expired") : t("hotels.daysLeft", { count: left ?? 0 })}` : t("hotels.noEnd")}
+      </p>
+      <div className="flex flex-wrap items-end gap-2">
+        <Input type="date" value={day} onChange={(e) => setDay(e.target.value)} className="w-44" data-testid="sub-date" />
+        <Button variant="secondary" loading={save.isPending} onClick={() => save.mutate(day || null)}>{t("common.save")}</Button>
+        <Button loading={save.isPending} onClick={extend} data-testid="sub-extend">{t("hotels.extend30")}</Button>
+      </div>
+    </SectionCard>
   );
 }

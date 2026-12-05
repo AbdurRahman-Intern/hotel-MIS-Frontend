@@ -16,9 +16,11 @@ async function load(): Promise<Db> {
   if (cache) return cache
   try {
     const raw = localStorage.getItem(KEY)
-    if (raw) { cache = JSON.parse(raw) as Db; return cache }
+    if (raw) { cache = JSON.parse(raw) as Db; cache.auditLogs ??= []; cache.backups ??= []; return cache }
   } catch { /* storage blocked or corrupt: fall back to the seed */ }
   cache = structuredClone((await import('../../db.json')).default) as unknown as Db
+  cache.auditLogs ??= []
+  cache.backups ??= []
   return cache
 }
 

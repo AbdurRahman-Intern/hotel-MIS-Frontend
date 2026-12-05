@@ -1,5 +1,5 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
-import { RedirectIfAuthed, RequireRole, homeFor } from '@/components/RouteGuards'
+import { HotelHome, RedirectIfAuthed, RequirePermission, RequireRole, homeFor } from '@/components/RouteGuards'
 import { useAuth } from '@/stores/auth.store'
 import { SuperAdminLayout } from '@/layouts/SuperAdminLayout'
 import { HotelOwnerLayout } from '@/layouts/HotelOwnerLayout'
@@ -24,7 +24,11 @@ import { ReportsPage } from '@/features/reports/ReportsPage'
 import { ProfitLossPage } from '@/features/reports/ProfitLossPage'
 import { HotelSettingsPage } from '@/features/settings/HotelSettingsPage'
 import { WebsitePage } from '@/features/website/WebsitePage'
-import { HallsPage, MenusPage } from '@/features/catalog/CatalogPages'
+import { HallsPage } from '@/features/catalog/CatalogPages'
+import { ForgotPasswordPage, ResetPasswordPage } from '@/features/auth/PasswordPages'
+import { StaffPage } from '@/features/staff/StaffPage'
+import { AuditLogPage } from '@/features/audit/AuditLogPage'
+import { DataPage } from '@/features/settings/DataPage'
 import { WeddingExtraIssuePage } from '@/features/bookings/WeddingExtraIssuePage'
 function Root() {
   const user = useAuth((s) => s.user)
@@ -34,6 +38,8 @@ function Root() {
 export const router = createBrowserRouter([
   { path: '/', element: <Root /> },
   { element: <RedirectIfAuthed />, children: [{ path: '/login', element: <LoginPage /> }] },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/reset-password', element: <ResetPasswordPage /> },
   { path: '/unauthorized', element: <UnauthorizedPage /> },
   {
     // Client-side guard only: UX, not security. Laravel must enforce roles server-side.
@@ -54,12 +60,17 @@ export const router = createBrowserRouter([
     }],
   },
   {
-    element: <RequireRole role="hotel_owner" />,
+    element: <RequireRole roles={['hotel_owner', 'hotel_staff']} />,
     children: [{
       path: '/hotel',
       element: <HotelOwnerLayout />,
       children: [
-        { index: true, element: <Navigate to="dashboard" replace /> },
+        { index: true, element: <HotelHome /> },
+        // Staff only reach the modules the owner allowed (see lib/permissions.ts); the owner reaches everything.
+        { element: <RequirePermission />, children: [
+        { path: 'staff', element: <StaffPage /> },
+        { path: 'audit', element: <AuditLogPage /> },
+        { path: 'data', element: <DataPage /> },
         { path: 'dashboard', element: <HotelDashboard /> },
         { path: 'bookings', element: <BookingsPage /> },
         { path: 'bookings/new', element: <BookingForm /> },
@@ -96,6 +107,7 @@ export const router = createBrowserRouter([
         { path: 'website', element: <WebsitePage /> },
         { path: 'settings', element: <HotelSettingsPage /> },
         { path: 'halls', element: <HallsPage /> },
+        ] },
       ],
     }],
   },

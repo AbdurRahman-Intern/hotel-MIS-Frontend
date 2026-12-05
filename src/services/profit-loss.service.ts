@@ -2,16 +2,20 @@ import { api } from '@/lib/axios'
 import { bookingService } from './bookings.service'
 import { inventoryService } from './inventory.service'
 import { employeeService, expenseService, incomeService, salaryService } from './resources.service'
-import { bookingFoodCost, buildRequisition, calcBookingTotals, calcSalary, isRevenueBooking, round2, sum } from '@/lib/domain'
+import { calcSalary, isRevenueBooking, round2, sum } from '@/lib/domain'
+import { eventProfit } from '@/lib/event-profit'
+import { loadEventContext } from './event-context'
 import type { ProfitLossReport } from '@/types'
 
 /**
  * profit-loss.service.ts  -  the detailed profit / loss report.
  *
- *   per booking:   remaining = booking value - food served from stock (the menu items for its guests, at stock price)
- *   bookings profit = the sum of what remains of every booking
- *   profit = bookings profit + external income - expenses - salaries paid          negative = LOSS
- *   Stock BOUGHT is only information: buying stock is not a cost until it is served at a booking.
+ *   per event:   total event revenue (clients pay - photographer's/videographer's share, 50/50 by default)
+ *              + extra exchanges (hall rent, other charges)
+ *              - total event expenses (food served from stock + service charge paid to the staff)
+ *              = profit of the event (negative = loss)
+ *   NET PROFIT = sum of the event profits - office expenses (expenses + base salaries)   (+ external income, if any)
+ *   Stock BOUGHT is only information: buying stock is not a cost until it is served at an event.
  *
  * LARAVEL MODE: GET /reports/profit-loss?year=2026&month=11  (ProfitLossService.php builds it).
  * DEMO MODE:    the same report is built in the browser from the demo data (function below).
@@ -32,25 +36,22 @@ export async function getProfitLoss(year: number, month: number | null): Promise
 
 /** DEMO MODE ONLY. Same rules as the server. */
 async function buildLocally(year: number, month: number | null): Promise<ProfitLossReport> {
-  const [bookings, items, employees, expenses, income, salaries, movements, menus] = await Promise.all([
+  const [bookings, items, employees, expenses, income, salaries, movements, ctx] = await Promise.all([
     bookingService.getBookings(), inventoryService.getItems(), employeeService.getEmployees(), expenseService.getExpenses(),
-    incomeService.getIncome(), salaryService.getPayments(), inventoryService.getMovements(), bookingService.getMenus(),
+    incomeService.getIncome(), salaryService.getPayments(), inventoryService.getMovements(), loadEventContext(),
   ])
   const prefix = month ? `${year}-${String(month).padStart(2, '0')}` : String(year)
   const inPeriod = (d: string) => d.startsWith(prefix)
 
-  // Bookings: value, food served from stock, what remains
+  // Events: revenue, extra exchanges, expenses, profit of each one
   const bookingRows = bookings.filter(isRevenueBooking).filter((b) => inPeriod(b.eventDate)).sort((a, b) => a.eventDate.localeCompare(b.eventDate))
     .map((b) => {
-      const c = calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount })
-      const food = bookingFoodCost(b, menus, items, movements)
-      // Items behind the food cost: what was issued (grouped by item) or, if not issued yet, the estimate.
-      const out = movements.filter((m) => m.type === 'out' && m.bookingId === b.id)
-      const foodItems = out.length
-        ? [...new Set(out.map((m) => m.itemId))].map((id) => { const r = out.filter((m) => m.itemId === id); const it = items.find((i) => i.id === id); return { item: it?.name ?? '-', unit: it?.unit ?? '', quantity: round2(sum(r.map((m) => m.quantity))), cost: round2(sum(r.map((m) => m.quantity * m.unitCost))) } })
-        : buildRequisition(menus.find((m) => m.id === b.menuId), b.guestCount, items).map((l) => ({ item: l.item.name, unit: l.item.unit, quantity: l.required, cost: l.cost }))
-      return { reference: b.reference, clientName: b.clientName, eventDate: b.eventDate, guests: b.guestCount, bookedTotal: c.estimatedTotal, received: c.received,
-        foodCost: food.cost, foodIssued: food.issued, foodItems, remaining: round2(c.estimatedTotal - food.cost) }
+      const e = eventProfit(b, ctx)
+      const received = b.advancePaid + sum(b.payments.map((p) => p.amount))
+      return { reference: b.reference, clientName: b.clientName, eventDate: b.eventDate, status: b.status, completed: b.status === 'completed', guests: b.guestCount,
+        bookedTotal: e.clientTotal, vendorShare: e.vendorShare, vendorName: e.vendorName, revenue: e.revenue, extras: e.extras, extrasTotal: e.extrasTotal, received,
+        foodCost: e.foodCost, foodIssued: e.foodIssued, foodItems: e.foodItems, serviceCharge: e.serviceCharge, serviceShares: e.serviceShares,
+        eventExpenses: e.expenses, profit: e.profit, remaining: e.profit }
     })
 
   // External income
@@ -68,7 +69,7 @@ async function buildLocally(year: number, month: number | null): Promise<ProfitL
   const paid = salaries.filter((p) => p.status === 'paid' && inPeriod(p.month))
   const salaryRows = [...new Set(paid.map((p) => p.employeeId))].map((id) => {
     const r = paid.filter((p) => p.employeeId === id)
-    return { employee: employees.find((e) => e.id === id)?.fullName ?? '-', months: r.length, amount: sum(r.map((p) => calcSalary(p).net)) }
+    return { employee: employees.find((e) => e.id === id)?.fullName ?? '-', months: r.length, amount: sum(r.map((p) => calcSalary(p).net - p.serviceCharge)) }
   }).sort((a, b) => b.amount - a.amount)
   const bought = movements.filter((m) => m.type === 'in' && inPeriod(m.date))
   const stockPurchases = [...new Set(bought.map((m) => m.itemId))].map((id) => {
@@ -76,18 +77,24 @@ async function buildLocally(year: number, month: number | null): Promise<ProfitL
     return { item: it?.name ?? '-', unit: it?.unit ?? '', quantity: sum(r.map((m) => m.quantity)), amount: sum(r.map((m) => m.quantity * m.unitCost)) }
   }).sort((a, b) => b.amount - a.amount)
 
-  const bookingRevenue = round2(sum(bookingRows.map((r) => r.bookedTotal)))
+  const clientTotal = round2(sum(bookingRows.map((r) => r.bookedTotal)))
+  const vendor = round2(sum(bookingRows.map((r) => r.vendorShare)))
+  const eventRevenue = round2(sum(bookingRows.map((r) => r.revenue)))
+  const extras = round2(sum(bookingRows.map((r) => r.extrasTotal)))
   const foodCost = round2(sum(bookingRows.map((r) => r.foodCost)))
-  const bookingsProfit = round2(bookingRevenue - foodCost) // = the sum of "what remains" of every booking
+  const serviceCharge = round2(sum(bookingRows.map((r) => r.serviceCharge)))
+  const eventExpenses = round2(sum(bookingRows.map((r) => r.eventExpenses)))
+  const eventsProfit = round2(eventRevenue + extras - eventExpenses) // = the sum of the event profits
   const externalTotal = round2(sum(externalIncome.map((r) => r.amount)))
   const expensesTotal = round2(sum(expensesByCategory.map((r) => r.amount)))
   const salaryTotal = round2(sum(salaryRows.map((r) => r.amount)))
+  const officeExpenses = round2(expensesTotal + salaryTotal)
   const stockTotal = round2(sum(stockPurchases.map((r) => r.amount))) // information only, NOT a cost
-  const costs = round2(expensesTotal + salaryTotal)
-  const profit = round2(bookingsProfit + externalTotal - costs)
+  const profit = round2(eventsProfit - officeExpenses + externalTotal)
   return {
     period: month ? 'month' : 'year', year, month,
-    totals: { bookingRevenue, foodCost, bookingsProfit, externalIncome: externalTotal, expenses: expensesTotal, salaries: salaryTotal, costs, profit, isLoss: profit < 0, stockPurchased: stockTotal,
+    totals: { bookingRevenue: clientTotal, vendorShare: vendor, eventRevenue, extras, foodCost, serviceCharge, eventExpenses, eventsProfit, bookingsProfit: eventsProfit,
+      externalIncome: externalTotal, expenses: expensesTotal, salaries: salaryTotal, officeExpenses, costs: officeExpenses, profit, isLoss: profit < 0, stockPurchased: stockTotal,
       received: round2(sum(bookingRows.map((r) => r.received))), outstanding: round2(sum(bookingRows.map((r) => Math.max(0, r.bookedTotal - r.received)))) },
     bookings: bookingRows, externalIncome, expensesByCategory, salaries: salaryRows, stockPurchases,
   }

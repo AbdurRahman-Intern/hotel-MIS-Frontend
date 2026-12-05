@@ -17,7 +17,8 @@ const STATUSES = ['draft', 'pending', 'confirmed', 'completed', 'cancelled'] as 
  *  - Cash received   = advances + recorded payments on those bookings (+ external income shown apart)
  *  - Outstanding     = booked revenue - cash received
  *  - Operating expenses = office expenses only. Partner withdrawals and loan repayments are NOT expenses.
- * TODO(laravel): move these aggregations to SQL (GET /reports/summary?year=).
+ * The numbers are added up in the browser from the lists the API sends (the profit/loss figures themselves come from the server's
+ * ProfitLossService, so both pages agree). Very large hotels can switch the lists to ?perPage= pagination later.
  */
 export function ReportsPage() {
   const { t } = useTranslation()

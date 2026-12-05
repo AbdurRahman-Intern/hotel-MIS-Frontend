@@ -13,7 +13,7 @@ import type { DashboardStatistics } from '@/types'
 /**
  * ProfitLossCard  -  the hotel's profit or loss, monthly or yearly.
  *
- *   profit = booking value - food served from stock (per booking) + external income - expenses - salaries paid
+ *   profit = (event revenue + extra exchanges) - event expenses (food, service charge) - office expenses (expenses + salaries)
  *   A negative number is a LOSS and is shown in red.
  *
  * The numbers come from the server (`monthly` rows of the dashboard). This component only picks which
@@ -29,8 +29,8 @@ export function ProfitLossCard({ d, year }: { d: DashboardStatistics; year: numb
   const rows = d.monthly.map((m, i) => ({ ...m, label: shortMonth(i, lang) }))
   const row = rows[monthIndex] ?? rows[0]
   const shown = mode === 'year'
-    ? { revenue: d.yearBookingRevenue, food: d.yearFoodCost, external: d.yearExternalIncome, expenses: d.yearExpenses, salaries: d.yearSalaries, profit: d.yearProfit }
-    : { revenue: row.bookingRevenue, food: row.foodCost, external: row.externalIncome, expenses: row.expenses, salaries: row.salaries, profit: row.profit }
+    ? { revenue: d.yearBookingRevenue, extras: d.yearExtras, food: d.yearFoodCost, service: d.yearServiceCharge, external: d.yearExternalIncome, expenses: d.yearExpenses, salaries: d.yearSalaries, profit: d.yearProfit }
+    : { revenue: row.bookingRevenue, extras: row.extras, food: row.foodCost, service: row.serviceCharge, external: row.externalIncome, expenses: row.expenses, salaries: row.salaries, profit: row.profit }
   // Expenses split by category for the chosen month, or added up over the year.
   const breakdown = new Map<string, number>()
   ;(mode === 'year' ? rows : [row]).forEach((r) => Object.entries(r.expenseBreakdown ?? {}).forEach(([c, v]) => breakdown.set(c, (breakdown.get(c) ?? 0) + v)))
@@ -67,8 +67,10 @@ export function ProfitLossCard({ d, year }: { d: DashboardStatistics; year: numb
             <div><p className="text-xs font-semibold uppercase">{loss ? t('profit.loss') : t('profit.profit')}</p><p data-testid="profit-value" className="text-2xl font-bold">{money(Math.abs(shown.profit))}</p></div>
           </div>
           <dl className="mt-3 divide-y divide-line">
-            {line(t('profit.bookingValue'), shown.revenue, '+')}
+            {line(t('profit.eventRevenue'), shown.revenue, '+')}
+            {line(t('profit.extras'), shown.extras, '+')}
             {line(t('profit.foodServed'), shown.food, '-')}
+            {line(t('profit.serviceCharge'), shown.service, '-')}
             {line(t('profit.externalIncome'), shown.external, '+')}
             {line(t('profit.expenses'), shown.expenses, '-')}
             {parts.map(([c, v]) => (

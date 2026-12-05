@@ -1,9 +1,10 @@
 import { api } from '@/lib/axios'
 import { bookingService } from './bookings.service'
 import { inventoryService } from './inventory.service'
-import { menuService } from './menus.service'
 import { employeeService, expenseService, incomeService, loanService, salaryService } from './resources.service'
-import { bookingFoodCost, calcBookingTotals, calcLoan, calcSalary, isRevenueBooking, stockStatus, stockValue, sum } from '@/lib/domain'
+import { eventProfit } from '@/lib/event-profit'
+import { loadEventContext } from './event-context'
+import { calcBookingTotals, calcLoan, calcSalary, isRevenueBooking, stockStatus, stockValue, sum } from '@/lib/domain'
 import type { DashboardStatistics } from '@/types'
 
 /** True on the GitHub Pages demo (VITE_DEMO_MODE=true): no server, so numbers are calculated in the browser. */
@@ -30,16 +31,16 @@ export async function getHotelDashboard(year = new Date().getFullYear()): Promis
 
 /**
  * DEMO MODE ONLY. Computes the dashboard in the browser from tenant-scoped data.
- * Definitions: "income" = CASH RECEIVED from bookings + external income. "profit" = booking value - food served from stock + external income - expenses - paid salaries (negative = loss). "Booked revenue" is reported separately in Reports.
+ * Definitions: "income" = CASH RECEIVED from bookings + external income. "profit" = (event revenue without the vendor share + extra exchanges) - (food from stock + service charge to staff) + external income - office expenses - base salaries (negative = loss). "Booked revenue" is reported separately in Reports.
  * Keep it identical to DashboardService.php; when the demo is no longer needed, delete this function.
  */
 async function computeDashboardLocally(year: number): Promise<DashboardStatistics> {
-  const [bookings, items, employees, expenses, income, loans, salaries, movements, menus] = await Promise.all([
+  const [bookings, items, employees, expenses, income, loans, salaries, movements, ctx] = await Promise.all([
     bookingService.getBookings(), inventoryService.getItems(), employeeService.getEmployees(),
-    expenseService.getExpenses(), incomeService.getIncome(), loanService.getLoans(), salaryService.getPayments(), inventoryService.getMovements(), bookingService.getMenus(),
+    expenseService.getExpenses(), incomeService.getIncome(), loanService.getLoans(), salaryService.getPayments(), inventoryService.getMovements(), loadEventContext(),
   ])
-  // Food served from stock per booking: real (issued) or an estimate (recipe x guests x stock price).
-  const food = new Map(bookings.map((b) => [b.id, bookingFoodCost(b, menus, items, movements).cost]))
+  // Profit of each event (revenue without the vendor's share, extra exchanges, food from stock, service charge to staff).
+  const ev = new Map(bookings.map((b) => [b.id, eventProfit(b, ctx)]))
   const today = TODAY()
   const ym = today.slice(0, 7)
   const live = bookings.filter((b) => b.status !== 'cancelled' && b.status !== 'draft')
@@ -50,21 +51,24 @@ async function computeDashboardLocally(year: number): Promise<DashboardStatistic
     const external = sum(income.filter((x) => x.date.startsWith(key)).map((x) => x.amount))
     const cash = sum(mb.map((b) => calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount }).received)) + external
     // The profit logic: per booking, value - food served from stock; then add the rest.
-    const bookingRevenue = sum(mb.map((b) => calcBookingTotals({ ...b, guestCount: b.actualGuestCount ?? b.guestCount }).estimatedTotal))
-    const foodCost = sum(mb.map((b) => food.get(b.id) ?? 0))
+    const bookingRevenue = sum(mb.map((b) => ev.get(b.id)!.revenue))
+    const extras = sum(mb.map((b) => ev.get(b.id)!.extrasTotal))
+    const foodCost = sum(mb.map((b) => ev.get(b.id)!.foodCost))
+    const serviceCharge = sum(mb.map((b) => ev.get(b.id)!.serviceCharge))
     const monthExpenses = expenses.filter((x) => x.date.startsWith(key))
     const spent = sum(monthExpenses.map((x) => x.amount))
     // This month's expenses split by the category the owner typed.
     const expenseBreakdown: Record<string, number> = {}
     monthExpenses.forEach((x) => { expenseBreakdown[x.category] = (expenseBreakdown[x.category] ?? 0) + x.amount })
     // Net salaries paid for this month.
-    const paid = sum(salaries.filter((s) => s.status === 'paid' && s.month === key).map((s) => calcSalary(s).net))
+    // Base salary only: the service charge is already an event expense.
+    const paid = sum(salaries.filter((s) => s.status === 'paid' && s.month === key).map((s) => calcSalary(s).net - s.serviceCharge))
     // Stock BOUGHT this month: information only. Buying stock is not a cost until it is served at a booking.
     const stock = sum(movements.filter((m) => m.type === 'in' && m.date.startsWith(key)).map((m) => m.quantity * m.unitCost))
-    return { month: key, income: cash, expenses: spent, expenseBreakdown, salaries: paid, stock, bookingRevenue, foodCost, externalIncome: external, profit: bookingRevenue - foodCost + external - spent - paid, weddings: mb.length }
+    return { month: key, income: cash, expenses: spent, expenseBreakdown, salaries: paid, stock, bookingRevenue, extras, foodCost, serviceCharge, externalIncome: external, profit: bookingRevenue + extras - foodCost - serviceCharge + external - spent - paid, weddings: mb.length }
   })
 
-  const monthRow = monthly.find((m) => m.month === ym) ?? { income: 0, expenses: 0, expenseBreakdown: {}, salaries: 0, stock: 0, bookingRevenue: 0, foodCost: 0, externalIncome: 0, profit: 0, weddings: 0 }
+  const monthRow = monthly.find((m) => m.month === ym) ?? { income: 0, expenses: 0, expenseBreakdown: {}, salaries: 0, stock: 0, bookingRevenue: 0, extras: 0, foodCost: 0, serviceCharge: 0, externalIncome: 0, profit: 0, weddings: 0 }
   const upcoming = live.filter((b) => b.eventDate >= today).sort((a, b) => a.eventDate.localeCompare(b.eventDate))
   const types = new Map<string, number>()
   live.filter((b) => b.eventDate.startsWith(String(year))).forEach((b) => types.set(b.eventType, (types.get(b.eventType) ?? 0) + 1))
@@ -88,6 +92,10 @@ async function computeDashboardLocally(year: number): Promise<DashboardStatistic
     yearStock: sum(monthly.map((m) => m.stock)),
     monthBookingRevenue: monthRow.bookingRevenue,
     yearBookingRevenue: sum(monthly.map((m) => m.bookingRevenue)),
+    monthExtras: monthRow.extras,
+    yearExtras: sum(monthly.map((m) => m.extras)),
+    monthServiceCharge: monthRow.serviceCharge,
+    yearServiceCharge: sum(monthly.map((m) => m.serviceCharge)),
     monthFoodCost: monthRow.foodCost,
     yearFoodCost: sum(monthly.map((m) => m.foodCost)),
     monthExternalIncome: monthRow.externalIncome,

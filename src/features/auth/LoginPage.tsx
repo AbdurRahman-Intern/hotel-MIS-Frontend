@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { Building2, Crown, Eye, EyeOff, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { authService } from '@/services/auth.service'
+import { getPublicPlatform } from '@/services/hotels.service'
 import { useAuth } from '@/stores/auth.store'
 import { AppError } from '@/lib/axios'
 import { Button, Field, Input } from '@/components/ui'
@@ -27,6 +28,9 @@ const demo = [
 
 export function LoginPage() {
   const { t } = useTranslation()
+  // The platform name comes from the Super Admin's settings (GET /public/platform).
+  const [platformName, setPlatformName] = useState<string | null>(null)
+  useEffect(() => { getPublicPlatform().then((p) => setPlatformName(p.platformName)).catch(() => undefined) }, [])
   const navigate = useNavigate()
   const location = useLocation()
   const setSession = useAuth((s) => s.setSession)
@@ -40,12 +44,13 @@ export function LoginPage() {
       const user = await authService.login(v.email, v.password)
       setSession(user)
       const from = (location.state as { from?: string } | null)?.from
-      const allowed = from && ((user.role === 'super_admin' && from.startsWith('/super-admin')) || (user.role === 'hotel_owner' && from.startsWith('/hotel')))
+      const allowed = from && ((user.role === 'super_admin' && from.startsWith('/super-admin')) || ((user.role === 'hotel_owner' || user.role === 'hotel_staff') && from.startsWith('/hotel')))
       navigate(allowed ? from : homeFor(user.role), { replace: true })
       toast.success(t('auth.welcome', { name: user.name }))
     } catch (e) {
       if (e instanceof AppError && e.code === 'network') setFormError(t('errors.network'))
       else if (e instanceof AppError && e.message === 'hotel_suspended') setFormError(t('auth.suspended'))
+      else if (e instanceof AppError && e.message === 'subscription_expired') setFormError(t('auth.expired'))
       else setFormError(t('auth.invalid'))
     }
   }
@@ -53,7 +58,7 @@ export function LoginPage() {
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
       <div className="relative hidden flex-col justify-between bg-navy-900 p-10 text-white lg:flex">
-        <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-lg bg-white/10 text-gold"><Crown className="size-6" /></span><span className="text-lg font-bold">{t('app.name')}</span></div>
+        <div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-lg bg-white/10 text-gold"><Crown className="size-6" /></span><span className="text-lg font-bold">{platformName ?? t('app.name')}</span></div>
         <div>
           <h2 className="max-w-md text-3xl font-bold leading-snug">{t('auth.heroTitle')}</h2>
           <p className="mt-3 max-w-md text-slate-300">{t('auth.heroText')}</p>
@@ -68,7 +73,7 @@ export function LoginPage() {
       <div className="flex flex-col p-6 sm:p-10">
         <div className="flex justify-end"><LanguageSwitcher /></div>
         <div className="m-auto w-full max-w-md">
-          <div className="mb-8 lg:hidden flex items-center gap-2"><span className="grid size-9 place-items-center rounded-lg bg-navy-900 text-gold"><Crown className="size-5" /></span><span className="font-bold">{t('app.name')}</span></div>
+          <div className="mb-8 lg:hidden flex items-center gap-2"><span className="grid size-9 place-items-center rounded-lg bg-navy-900 text-gold"><Crown className="size-5" /></span><span className="font-bold">{platformName ?? t('app.name')}</span></div>
           <h1 className="text-2xl font-bold">{t('auth.signIn')}</h1>
           <p className="mt-1 text-sm text-muted">{t('auth.signInHint')}</p>
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
@@ -83,6 +88,7 @@ export function LoginPage() {
               </div>
             </Field>
             <Button type="submit" loading={isSubmitting} className="w-full py-2.5">{t('auth.signInButton')}</Button>
+            {import.meta.env.VITE_DEMO_MODE !== 'true' && <p className="text-center text-sm"><Link to="/forgot-password" className="text-brand-600 hover:underline">{t('auth.forgot')}</Link></p>}
           </form>
 
           <div className="mt-8 rounded-lg border border-dashed border-line bg-white p-4">

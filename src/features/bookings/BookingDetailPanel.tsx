@@ -3,13 +3,15 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { CalendarDays, ClipboardList, Pencil, Phone, Printer, Plus, User, XCircle,PackagePlus } from 'lucide-react'
+import { CalendarDays, CheckCircle2, ClipboardList, Pencil, Phone, Printer, Plus, RotateCcw, User, XCircle, PackagePlus } from 'lucide-react'
 import { bookingService } from '@/services/bookings.service'
 import { getProfitLoss } from '@/services/profit-loss.service'
 import { useFormat } from '@/hooks/useFormat'
-import { useInvalidate, useItems, useMenus, useMovements } from '@/hooks/queries'
-import { bookingFoodCost, calcBookingTotals } from '@/lib/domain'
-import { Button, ConfirmDialog, Field, Input, LinkButton, Modal, StatusBadge } from '@/components/ui'
+import { useInvalidate, useMenus } from '@/hooks/queries'
+import { calcBookingTotals, localToday } from '@/lib/domain'
+import { AppError } from '@/lib/axios'
+import { Button, Field, Input, LinkButton, Modal, StatusBadge } from '@/components/ui'
+import { CancelBookingModal } from './CancelBookingModal'
 import type { Booking } from '@/types'
 
 function Row({ k, v, strong }: { k: string; v: React.ReactNode; strong?: boolean }) {
@@ -19,7 +21,7 @@ function Row({ k, v, strong }: { k: string; v: React.ReactNode; strong?: boolean
 export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking; onChanged?: () => void }) {
   const { t } = useTranslation()
   const { money, num, date } = useFormat()
-  const menus = useMenus(); const stockItems = useItems(); const moves = useMovements()
+  const menus = useMenus()
   const invalidate = useInvalidate()
   const [payOpen, setPayOpen] = useState(false)
   const [amount, setAmount] = useState('')
@@ -40,16 +42,24 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   )
   const menu = menus.data?.find((m) => m.id === b.menuId)
   const canceled = b.status === 'cancelled'
-  const food = bookingFoodCost(b, menus.data ?? [], stockItems.data ?? [], moves.data ?? [])
-  const left = totals.estimatedTotal - food.cost
+  // An event can be completed once it has started (not draft / cancelled / completed already).
+  const canComplete = !canceled && b.status !== 'draft' && b.status !== 'completed' && b.eventDate <= localToday()
+  const [doneOpen, setDoneOpen] = useState(false)
+  const [actualGuests, setActualGuests] = useState('')
 
   const payM = useMutation({
     mutationFn: () => bookingService.addPayment(b.id, Number(amount), new Date().toISOString().slice(0, 10)),
-    onSuccess: async () => { await invalidate('bookings'); toast.success(t('bookings.paymentRecorded')); setPayOpen(false); setAmount(''); onChanged?.() },
+    onSuccess: async () => { await invalidate('bookings', 'booking', 'profit-loss', 'dashboard'); toast.success(t('bookings.paymentRecorded')); setPayOpen(false); setAmount(''); onChanged?.() },
+    onError: (e) => toast.error(e instanceof AppError && e.message === 'payment_too_large' ? t('bookings.paymentTooLarge') : t('errors.generic')),
   })
-  const cancelM = useMutation({
-    mutationFn: () => bookingService.cancelBooking(b.id),
-    onSuccess: async () => { await invalidate('bookings', 'items', 'movements'); toast.success(t('bookings.cancelled')); setCancelOpen(false); onChanged?.() },
+  const doneM = useMutation({
+    mutationFn: () => bookingService.completeBooking(b.id, actualGuests === '' ? undefined : Number(actualGuests)),
+    onSuccess: async () => { await invalidate('bookings', 'booking', 'profit-loss', 'dashboard'); toast.success(t('bookings.completedDone')); setDoneOpen(false); onChanged?.() },
+    onError: (e) => toast.error(e instanceof AppError && e.message === 'not_started' ? t('bookings.notStarted') : t('errors.generic')),
+  })
+  const reopenM = useMutation({
+    mutationFn: () => bookingService.reopenBooking(b.id),
+    onSuccess: async () => { await invalidate('bookings', 'booking', 'profit-loss', 'dashboard'); toast.success(t('bookings.reopened')); onChanged?.() },
   })
   const payValid = Number(amount) > 0 && Number(amount) <= totals.remaining
 
@@ -88,19 +98,27 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
         <p className="mb-1 text-sm font-semibold">{t('bookings.paymentSummary')}</p>
         <Row k={t('bookings.estimatedTotal')} v={money(totals.estimatedTotal)} strong />
         <Row k={t('bookings.advance')} v={<span className="text-emerald-600">{money(b.advancePaid)}</span>} />
-        {b.payments.map((p, i) => <Row key={i} k={`${t('bookings.payment')} · ${date(p.date)}`} v={<span className="text-emerald-600">{money(p.amount)}</span>} />)}
+        {canceled && (b.refundAmount ?? 0) > 0 && <Row k={t('bookings.refunded')} v={<span className="text-red-600">{money(b.refundAmount ?? 0)}</span>} />}
+        {b.payments.map((p, i) => <Row key={i} k={`${t('bookings.payment')} · ${date(p.date)} · ${t('bookings.cash')}`} v={<span className="text-emerald-600">{money(p.amount)}</span>} />)}
         <Row k={t('bookings.remaining')} v={<span className={totals.remaining > 0 ? 'text-red-600' : 'text-emerald-600'}>{money(totals.remaining)}</span>} strong />
         <p className="mt-2 text-[11px] text-muted">{t('bookings.estimateNote')}</p>
       </div>
+      {b.status === 'completed' && (
+        <div className="flex items-center justify-between gap-2 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800" data-testid="completed-banner">
+          <span className="flex items-center gap-2"><CheckCircle2 className="size-4" />{t('bookings.completedOn', { date: b.completedAt ? date(b.completedAt.slice(0, 10)) : '-' })}</span>
+          <Button variant="ghost" onClick={() => reopenM.mutate()} loading={reopenM.isPending}><RotateCcw className="size-4" />{t('bookings.reopen')}</Button>
+        </div>)}
       {weddingProfit && (
         <div className="rounded-lg border border-line p-3" data-testid="booking-profit">
-          <p className="mb-1 text-sm font-semibold">{t('profit.perBookingShort')}</p>
-          <Row k={t('profit.bookingValue')} v={money(weddingProfit.bookedTotal)} />
-          <Row k={`− ${t('profit.foodServed')}`} v={money(weddingProfit.foodCost)} />
-          <Row k={t('profit.remaining')}
-            v={<span className={weddingProfit.remaining < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(weddingProfit.remaining)}</span>}
-            strong />
-          {!weddingProfit.foodIssued && <p className="text-xs text-muted">{t('profit.estimateHint')}</p>}
+          <p className="mb-1 text-sm font-semibold">{t('profit.eventTitle')}</p>
+          <Row k={t('profit.clientPays')} v={money(weddingProfit.bookedTotal)} />
+          {weddingProfit.vendorShare > 0 && <Row k={`− ${t('profit.vendorShare')}${weddingProfit.vendorName ? ` (${weddingProfit.vendorName})` : ''}`} v={money(weddingProfit.vendorShare)} />}
+          <Row k={t('profit.eventRevenue')} v={money(weddingProfit.revenue)} strong />
+          {weddingProfit.extras.filter((x) => x.amount > 0).map((x) => <Row key={x.label} k={`+ ${x.label}`} v={money(x.amount)} />)}
+          <Row k={`− ${t('profit.foodServed')}${weddingProfit.foodIssued ? '' : ' *'}`} v={money(weddingProfit.foodCost)} />
+          <Row k={`− ${t('profit.serviceToStaff')}${weddingProfit.completed ? '' : ' *'}`} v={money(weddingProfit.serviceCharge)} />
+          <Row k={t('profit.eventProfit')} v={<span data-testid="event-profit" className={weddingProfit.profit < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(weddingProfit.profit)}</span>} strong />
+          {(!weddingProfit.foodIssued || !weddingProfit.completed) && <p className="mt-1 text-[11px] text-muted">* {t('profit.estimateHint2')}</p>}
         </div>
       )}
       {b.notes && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{b.notes}</p>}
@@ -119,16 +137,24 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
     حواله اضافی گدام
   </Link>
 )}
+        {canComplete && <Button variant="success" onClick={() => setDoneOpen(true)} data-testid="complete-event"><CheckCircle2 className="size-4" />{t('bookings.markCompleted')}</Button>}
         {!canceled && totals.remaining > 0 && <Button variant="success" onClick={() => setPayOpen(true)}><Plus className="size-4" />{t('bookings.addPayment')}</Button>}
         {!canceled && b.status !== 'completed' && <Button variant="ghost" className="text-red-600" onClick={() => setCancelOpen(true)}><XCircle className="size-4" />{t('bookings.cancel')}</Button>}
       </div>
 
       <Modal open={payOpen} onClose={() => setPayOpen(false)} title={t('bookings.addPayment')} footer={<><Button variant="secondary" onClick={() => setPayOpen(false)}>{t('common.cancel')}</Button><Button disabled={!payValid} loading={payM.isPending} onClick={() => payM.mutate()}>{t('common.save')}</Button></>}>
         <Field label={t('bookings.paymentAmount')} hint={`${t('bookings.remaining')}: ${money(totals.remaining)}`} error={amount && !payValid ? 'validation.paymentRange' : undefined}>
-          <Input type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
+          <Input type="number" min={0} value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus data-testid="pay-amount" />
+        </Field>
+        <p className="mt-2 text-xs text-muted">{t('bookings.paymentMethodCash')}</p>
+      </Modal>
+      <Modal open={doneOpen} onClose={() => setDoneOpen(false)} title={t('bookings.markCompleted')} footer={<><Button variant="secondary" onClick={() => setDoneOpen(false)}>{t('common.cancel')}</Button><Button loading={doneM.isPending} onClick={() => doneM.mutate()} data-testid="complete-confirm">{t('bookings.markCompleted')}</Button></>}>
+        <p className="mb-3 text-sm text-muted">{t('bookings.completeHelp')}</p>
+        <Field label={t('bookings.actualGuests')} hint={t('bookings.actualGuestsHint', { n: b.guestCount })}>
+          <Input type="number" min={0} value={actualGuests} onChange={(e) => setActualGuests(e.target.value)} />
         </Field>
       </Modal>
-      <ConfirmDialog open={cancelOpen} onClose={() => setCancelOpen(false)} loading={cancelM.isPending} title={t('bookings.cancel')} message={t('bookings.cancelConfirm', { name: b.clientName })} confirmLabel={t('bookings.cancelYes')} onConfirm={() => cancelM.mutate()} />
+      <CancelBookingModal booking={cancelOpen ? b : null} onClose={() => setCancelOpen(false)} onDone={() => onChanged?.()} />
     </div>
   )
 }

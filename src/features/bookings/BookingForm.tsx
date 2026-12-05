@@ -6,14 +6,16 @@ import { z } from 'zod'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
-import { CheckCircle2, AlertTriangle, ArrowLeft, Copy, Info, Plus } from 'lucide-react'
+import { CheckCircle2, AlertTriangle, ArrowLeft, Info, Plus, Trash2 } from 'lucide-react'
 import { bookingService, type BookingInput } from '@/services/bookings.service'
 import { AppError } from '@/lib/axios'
 import { useBookings, useHalls, useInvalidate, useItems, useMenus } from '@/hooks/queries'
 import { useFormat } from '@/hooks/useFormat'
 import { useAuth } from '@/stores/auth.store'
 import { ShamsiDate } from '@/components/ShamsiDate'
-import { buildRequisition, calcBookingTotals, localToday, menuCost } from '@/lib/domain'
+import { buildRequisition, calcBookingTotals, localToday, menuCost, round2, sum } from '@/lib/domain'
+import { DEFAULT_SERVICE_PERCENT, DEFAULT_VENDOR_PERCENT, defaultExtras, vendorShare as vendorPart } from '@/lib/event-profit'
+import { useOwnHotel } from '@/hooks/useOwnHotel'
 import { Button, DirIcon, ErrorState, Field, Input, PageHeader, QueryBoundary, SectionCard, Select, Textarea, Card } from '@/components/ui'
 import { MenuFormModal } from '@/features/menus/MenuFormModal'
 import type { BookingStatus, Menu } from '@/types'
@@ -64,6 +66,10 @@ export function BookingForm() {
   const menus = useMenus()
   const halls = useHalls()
   const all = useBookings()
+  const hotel = useOwnHotel()
+  // "Extra exchanges" of this event (hall rent, other charges ...) and the photographer / videographer who gets his share.
+  const [extras, setExtras] = useState<{ label: string; amount: number }[]>(defaultExtras())
+  const [vendorName, setVendorName] = useState('')
   const existing = useQuery({ queryKey: ['booking', tenantId, id], queryFn: () => bookingService.getBooking(id!), enabled: editing && !!tenantId })
 
   const { register, handleSubmit, control, setValue, setError, reset, formState: { errors } } = useForm<Values>({
@@ -77,6 +83,8 @@ export function BookingForm() {
   useEffect(() => {
     if (!existing.data || loaded.current) return
     loaded.current = true
+    setExtras(existing.data.extras?.length ? existing.data.extras.map((x) => ({ label: x.label, amount: x.amount })) : [])
+    setVendorName(existing.data.vendorName ?? '')
     reset({
       ...existing.data,
       actualGuestCount: existing.data.actualGuestCount ?? null,
@@ -127,7 +135,13 @@ export function BookingForm() {
   const stockItems = useItems()
   // Food cost at today's stock prices = guests x (recipe cost per person). Profit = what the client pays - that cost.
   const stockCost = menu ? safe(w.guestCount) * menuCost(menu.ingredients, stockItems.data ?? []) : 0
-  const estProfit = totals.estimatedTotal - stockCost
+  // Profit of this event, estimated while typing (same rules as the report): revenue without the vendor's share + extras - food - service charge to staff.
+  const vendorPct = hotel.data?.vendorSharePercent ?? DEFAULT_VENDOR_PERCENT
+  const servicePct = hotel.data?.serviceChargePercent ?? DEFAULT_SERVICE_PERCENT
+  const vendorMoney = vendorPart(safe(w.photographyPrice), vendorPct)
+  const extrasTotal = round2(sum(extras.map((x) => (Number.isFinite(x.amount) ? x.amount : 0))))
+  const staffShare = round2((safe(w.serviceCharge) * servicePct) / 100)
+  const estProfit = round2(totals.estimatedTotal - vendorMoney + extrasTotal - stockCost - staffShare)
   // The exact items that will be taken from stock for this menu and guest count.
   const reqLines = menu ? buildRequisition(menu, safe(w.guestCount), stockItems.data ?? []) : []
   // Menu dialog opened from this form: a brand-new menu, or a copy customised for this customer.
@@ -154,6 +168,8 @@ export function BookingForm() {
       const input: BookingInput = {
         ...bookingFields,
         payments: existing.data?.payments ?? [],
+        extras: extras.filter((x) => x.label.trim()).map((x) => ({ label: x.label.trim(), amount: Number.isFinite(x.amount) ? x.amount : 0 })),
+        vendorName: vendorName.trim() || null,
         ...(editing ? { actualGuestCount } : {}),
       }
 
@@ -306,6 +322,11 @@ export function BookingForm() {
               <div className="space-y-3.5">
                 {field('foodPricePerPerson', t('bookings.foodPrice'), true, { number: true })}
                 {field('photographyPrice', t('bookings.photography'), false, { number: true })}
+                {safe(w.photographyPrice) > 0 && (
+                  <div className="-mt-1 space-y-2 rounded-lg bg-slate-50 p-3" data-testid="vendor-split">
+                    <Field label={t('bookings.vendorName')} required={false}><Input value={vendorName} onChange={(e) => setVendorName(e.target.value)} placeholder={t('bookings.vendorPlaceholder')} /></Field>
+                    <p className="text-xs text-muted">{t('bookings.vendorSplit', { vendor: money(vendorMoney), hotel: money(safe(w.photographyPrice) - vendorMoney), pct: vendorPct })}</p>
+                  </div>)}
                 {field('decorationPrice', t('bookings.decoration'), false, { number: true })}
                 <Field
                   label={t('bookings.serviceCharge')}
@@ -351,6 +372,18 @@ export function BookingForm() {
               </div>
             </SectionCard>
 
+            <SectionCard title={t('bookings.extras')} subtitle={t('bookings.extrasHint')}>
+              <div className="space-y-2" data-testid="extras">
+                {extras.map((x, i) => (
+                  <div key={i} className="grid grid-cols-[1fr_8rem_auto] items-center gap-2">
+                    <Input aria-label={t('bookings.extraLabel')} value={x.label} onChange={(e) => setExtras(extras.map((r, j) => (j === i ? { ...r, label: e.target.value } : r)))} />
+                    <Input aria-label={t('bookings.extraAmount')} data-testid={`extra-amount-${i}`} type="number" min={0} step="any" value={x.amount} onChange={(e) => setExtras(extras.map((r, j) => (j === i ? { ...r, amount: e.target.valueAsNumber } : r)))} />
+                    <button type="button" className="text-red-600" aria-label={t('common.delete')} onClick={() => setExtras(extras.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button>
+                  </div>))}
+                <Button variant="secondary" type="button" onClick={() => setExtras([...extras, { label: '', amount: 0 }])}><Plus className="size-4" />{t('bookings.addExtra')}</Button>
+              </div>
+            </SectionCard>
+
             <div className="h-fit space-y-4 xl:sticky xl:top-20">
               <SectionCard title={t('bookings.estimatedCalc')} subtitle={t('bookings.autoCalc')}>
                 <dl className="space-y-2 text-sm">
@@ -376,7 +409,10 @@ export function BookingForm() {
                   </div>)}
                 {menu && (
                   <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
+                    {vendorMoney > 0 && <div className="flex justify-between"><dt className="text-muted">{t('profit.vendorShare')}</dt><dd>- {money(vendorMoney)}</dd></div>}
+                    {extrasTotal > 0 && <div className="flex justify-between"><dt className="text-muted">{t('profit.extras')}</dt><dd>+ {money(extrasTotal)}</dd></div>}
                     <div className="flex justify-between"><dt className="text-muted">{t('bookings.stockCost')}</dt><dd>- {money(stockCost)}</dd></div>
+                    {staffShare > 0 && <div className="flex justify-between"><dt className="text-muted">{t('profit.serviceToStaff')}</dt><dd>- {money(staffShare)}</dd></div>}
                     <div className={`flex justify-between font-semibold ${estProfit < 0 ? 'text-red-600' : 'text-emerald-600'}`}><dt>{estProfit < 0 ? t('bookings.estLoss') : t('bookings.estProfit')}</dt><dd>{money(Math.abs(estProfit))}</dd></div>
                   </dl>)}
                 <div className="mt-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3"><span className="text-sm font-semibold">{t('bookings.remaining')}</span><span className="text-xl font-bold text-brand-700">{money(totals.remaining)}</span></div>

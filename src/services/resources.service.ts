@@ -1,4 +1,4 @@
-import { api } from '@/lib/axios'
+import { api, AppError } from '@/lib/axios'
 import { tenantResource } from './tenant-resource'
 import type { Employee, Expense, ExternalIncome, Loan, Partner, PartnerTransaction, SalaryPayment } from '@/types'
 
@@ -22,11 +22,21 @@ export const salaryService = {
 }
 
 const partners = tenantResource<Partner>('partners', 'par')
+/** Business rule (same as Laravel's PartnerController): the shares of all ACTIVE partners together can not be more than 100%. */
+async function assertShares(next: { status?: string; sharePercent?: number }, id?: string) {
+  if (!DEMO) return
+  const all = await partners.list()
+  const current = id ? all.find((p) => p.id === id) : undefined
+  if ((next.status ?? current?.status ?? 'active') !== 'active') return
+  const others = all.filter((p) => p.status === 'active' && p.id !== id).reduce((a, p) => a + p.sharePercent, 0)
+  if (others + (next.sharePercent ?? current?.sharePercent ?? 0) > 100.0001) throw new AppError('validation', 'share_over_100', { sharePercent: [String(others)] })
+}
+
 export const partnerService = {
   getPartners: partners.list,
   getPartner: partners.get,
-  createPartner: partners.create,
-  updatePartner: partners.update,
+  createPartner: async (input: Parameters<typeof partners.create>[0]) => { await assertShares(input); return partners.create(input) },
+  updatePartner: async (id: string, patch: Parameters<typeof partners.update>[1]) => { await assertShares(patch, id); return partners.update(id, patch) },
   deletePartner: partners.remove,
   async addTransaction(partner: Partner, transaction: PartnerTransaction): Promise<Partner> {
     if (DEMO) return partners.update(partner.id, { transactions: [...partner.transactions, transaction] })

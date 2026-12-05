@@ -1,5 +1,6 @@
 import { api, AppError } from '@/lib/axios'
 import { requireTenantId, useAuth } from '@/stores/auth.store'
+import { localToday } from '@/lib/domain'
 import { newId } from './tenant-resource'
 import type { ActivityLog, Hotel, HotelStatus, Plan, PlatformSettings, PlatformStats, User } from '@/types'
 
@@ -60,6 +61,12 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   platformName: 'Hotel SaaS', supportEmail: '', supportPhone: '', defaultCurrency: 'AFN', defaultPlanId: 'starter', trialDays: 14,
 }
 
+/** What the login page shows. Laravel: GET /public/platform (no login needed). */
+export async function getPublicPlatform(): Promise<Pick<PlatformSettings, 'platformName' | 'supportEmail' | 'supportPhone'>> {
+  if (!DEMO) return (await api.get('/public/platform')).data
+  try { return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(DEMO_SETTINGS_KEY) ?? '{}') } } catch { return DEFAULT_SETTINGS }
+}
+
 /** "Gold Plus" -> "gold-plus". DEMO ONLY: Laravel makes plan ids itself. */
 const slugify = (text: string) => text.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'plan'
 
@@ -68,6 +75,12 @@ export type OwnerInput = { ownerName: string; ownerEmail: string }
 
 /** The result of creating a hotel. `temporaryPassword` is present only when the server generated one. */
 export type CreatedHotel = Hotel & { temporaryPassword?: string }
+
+/** Whole days from today to a date (negative = in the past). */
+export const daysUntil = (iso: string) => Math.round((new Date(iso + 'T00:00:00').getTime() - new Date(localToday() + 'T00:00:00').getTime()) / 86400000)
+
+/** DEMO MODE ONLY. Laravel sends `daysLeft` itself. */
+const withDays = (h: Hotel): Hotel => (DEMO ? { ...h, daysLeft: h.subscriptionEndsAt ? daysUntil(h.subscriptionEndsAt) : null } : h)
 
 export const hotelService = {
   // ======================================================================================
@@ -81,7 +94,7 @@ export const hotelService = {
   async getHotels(): Promise<Hotel[]> {
     assertSuperAdmin()
     const { data } = await api.get<Hotel[]>('/hotels')
-    return data
+    return data.map(withDays)
   },
 
   /**
@@ -93,7 +106,7 @@ export const hotelService = {
   async getHotel(id: string): Promise<Hotel> {
     assertSuperAdmin()
     const { data } = await api.get<Hotel>(`/hotels/${id}`)
-    return data
+    return withDays(data)
   },
 
   /**
@@ -137,6 +150,8 @@ export const hotelService = {
     const hotel: Hotel = {
       ...input, id: newId('hotel'), logoUrl: null, status: 'active', registeredAt: new Date().toISOString().slice(0, 10),
       dateFormat: 'dd MMM yyyy', contactEmail: input.ownerEmail,
+      // free trial: today + trialDays (platform setting)
+      subscriptionEndsAt: new Date(Date.now() + (JSON.parse(localStorage.getItem(DEMO_SETTINGS_KEY) ?? 'null')?.trialDays ?? DEFAULT_SETTINGS.trialDays) * 86400000).toISOString().slice(0, 10),
     }
     const { data } = await api.post<Hotel>('/hotels', hotel)
 
@@ -468,17 +483,17 @@ export const hotelService = {
     }
     const tenantId = requireTenantId()
     const { data } = await api.get<Hotel>(`/hotels/${tenantId}`)
-    return data
+    return withDays(data)
   },
 
   /**
    * Save the owner's hotel settings (name, contact details, currency, date format).
    * Laravel: PATCH /my-hotel. Owners can NOT change their plan or status; only the Super Admin can.
-   * TODO: `logoUrl` is not saved by Laravel yet (it needs a file upload endpoint).
+   * The logo is changed with uploadLogo() / removeLogo() below.
    *
    * @param patch  the settings to change
    */
-  async updateOwnHotel(patch: Partial<Pick<Hotel, 'name' | 'address' | 'phone' | 'contactEmail' | 'currency' | 'dateFormat' | 'logoUrl'>>): Promise<Hotel> {
+  async updateOwnHotel(patch: Partial<Pick<Hotel, 'name' | 'address' | 'phone' | 'contactEmail' | 'currency' | 'dateFormat' | 'logoUrl' | 'serviceChargePercent' | 'vendorSharePercent'>>): Promise<Hotel> {
     if (!DEMO) {
       const { data } = await api.patch<Hotel>('/my-hotel', patch)
       return data
@@ -487,6 +502,38 @@ export const hotelService = {
     const { data } = await api.patch<Hotel>(`/hotels/${tenantId}`, patch)
     return data
   },
+
+  /**
+   * Upload the hotel logo (png / jpg / webp, max 2 MB). Laravel: POST /my-hotel/logo (multipart) -> hotel with the new logoUrl.
+   * Demo: the picture is shrunk to 256 px in the browser and kept as a data URL.
+   */
+  async uploadLogo(file: File): Promise<Hotel> {
+    if (file.size > 2 * 1024 * 1024) throw new AppError('validation', 'logo_too_large')
+    if (!DEMO) {
+      const form = new FormData()
+      form.append('logo', file)
+      return (await api.post<Hotel>('/my-hotel/logo', form)).data
+    }
+    const url = await shrinkToDataUrl(file, 256)
+    const { data } = await api.patch<Hotel>(`/hotels/${requireTenantId()}`, { logoUrl: url })
+    return data
+  },
+
+  /** Remove the logo. Laravel: DELETE /my-hotel/logo */
+  async removeLogo(): Promise<Hotel> {
+    if (!DEMO) return (await api.delete<Hotel>('/my-hotel/logo')).data
+    return (await api.patch<Hotel>(`/hotels/${requireTenantId()}`, { logoUrl: null })).data
+  },
+}
+
+/** DEMO MODE ONLY. Draws the picture on a small canvas so it fits in the browser storage. */
+async function shrinkToDataUrl(file: File, max: number): Promise<string> {
+  const bmp = await createImageBitmap(file)
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bmp.width * scale); canvas.height = Math.round(bmp.height * scale)
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/png')
 }
 
 /** DEMO MODE ONLY. SHA-256 of a text, as hex. The real system never works like this: Laravel hashes passwords with bcrypt. */

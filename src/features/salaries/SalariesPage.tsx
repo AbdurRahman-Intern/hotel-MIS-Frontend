@@ -10,7 +10,7 @@ import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Trash2, Users, Wallet, 
 import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts'
 import { salaryService } from '@/services/resources.service'
 import { AppError } from '@/lib/axios'
-import { useEmployees, useInvalidate, useSalaries } from '@/hooks/queries'
+import { useBookings, useEmployees, useInvalidate, useSalaries } from '@/hooks/queries'
 import { useFormat } from '@/hooks/useFormat'
 import { calcSalary, sum } from '@/lib/domain'
 import { Button, Card, ConfirmDialog, DirIcon, EmptyState, Field, IconButton, Input, PageHeader, Pagination, QueryBoundary, SearchInput, SectionCard, Select, StatCard, StatusBadge, TableShell, Textarea, usePagination } from '@/components/ui'
@@ -28,7 +28,7 @@ type Values = z.infer<typeof schema>
 
 export function SalariesPage() {
   const { t } = useTranslation(); const { money, num, date, month: fmtMonth } = useFormat(); const invalidate = useInvalidate()
-  const emps = useEmployees(); const sal = useSalaries()
+  const emps = useEmployees(); const sal = useSalaries(); const bk = useBookings()
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
   const [dept, setDept] = useState(''); const [st, setSt] = useState(''); const [search, setSearch] = useState('')
   const [del, setDel] = useState<SalaryPayment | null>(null)
@@ -60,6 +60,8 @@ export function SalariesPage() {
   const safe = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
   const calc = calcSalary({ basicSalary: safe(w.basicSalary), serviceCharge: safe(w.serviceCharge), advanceDeduction: safe(w.advanceDeduction), otherDeduction: safe(w.otherDeduction) })
   const picked = empOf(w.employeeId ?? '')
+  // Service charge is not typed: it is the sum of this employee's shares of the events COMPLETED in the month.
+  const autoSC = (id: string) => sum((bk.data ?? []).filter((b) => b.status === 'completed' && b.eventDate.slice(0, 7) === month).flatMap((b) => b.serviceShares ?? []).filter((x) => x.employeeId === id).map((x) => x.amount))
   const addM = useMutation({
     mutationFn: async (v: Values) => {
       if (monthRows.some((s) => s.employeeId === v.employeeId)) throw new AppError('validation', 'exists')
@@ -105,12 +107,12 @@ export function SalariesPage() {
           <SectionCard title={t('salaries.addPayment')} className="h-fit xl:sticky xl:top-20">
             <form onSubmit={handleSubmit((v) => addM.mutate(v))} noValidate className="space-y-3.5">
               <Field label={t('salaries.employee')} required error={errors.employeeId?.message}>
-                <Select {...register('employeeId', { onChange: (e) => { const emp = empOf(e.target.value); if (emp) { setValue('basicSalary', emp.salary); setValue('serviceCharge', 0) } } })}><option value="">{t('common.select')}</option>{active.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
+                <Select {...register('employeeId', { onChange: (e) => { const emp = empOf(e.target.value); if (emp) { setValue('basicSalary', emp.salary); setValue('serviceCharge', autoSC(e.target.value)) } } })}><option value="">{t('common.select')}</option>{active.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
               </Field>
               <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-muted">{picked ? `${t(`positions.${picked.position}`, { defaultValue: picked.position })} · ${picked.serviceChargeEligible ? t('status.eligible') : t('status.not_eligible')} · ${fmtMonth(month)}` : fmtMonth(month)}</p>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t('salaries.basic')} required error={errors.basicSalary?.message}><Input type="number" step="any" {...register('basicSalary', { valueAsNumber: true })} /></Field>
-                <Field label={t('salaries.serviceCharge')} error={errors.serviceCharge?.message}><Input type="number" step="any" disabled={picked ? !picked.serviceChargeEligible : false} {...register('serviceCharge', { valueAsNumber: true })} /></Field>
+                <Field label={t('salaries.serviceCharge')} hint={t('salaries.serviceAuto')} error={errors.serviceCharge?.message}><Input type="number" step="any" readOnly data-testid="salary-sc" {...register('serviceCharge', { valueAsNumber: true })} /></Field>
                 <Field label={t('salaries.advanceDeduction')} error={errors.advanceDeduction?.message}><Input type="number" step="any" {...register('advanceDeduction', { valueAsNumber: true })} /></Field>
                 <Field label={t('salaries.otherDeduction')} error={errors.otherDeduction?.message}><Input type="number" step="any" {...register('otherDeduction', { valueAsNumber: true })} /></Field>
               </div>

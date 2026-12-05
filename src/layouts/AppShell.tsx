@@ -15,13 +15,17 @@ interface Props {
   nav: NavItem[]
   brandTitle: string
   brandSubtitle: string
+  /** hotel logo (picture) instead of the crown */
+  brandLogo?: string | null
+  /** a notice shown above the page (e.g. trial ends soon) */
+  banner?: ReactNode
   accent: 'brand' | 'accent'
   searchTo?: string
   searchPlaceholder?: string
 }
 
 /** Shared responsive shell. In RTL the flex row reverses automatically, which moves the sidebar to the right. */
-export function AppShell({ nav, brandTitle, brandSubtitle, accent, searchTo, searchPlaceholder }: Props) {
+export function AppShell({ nav, brandTitle, brandSubtitle, brandLogo, banner, accent, searchTo, searchPlaceholder }: Props) {
   const { t } = useTranslation()
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -39,7 +43,7 @@ export function AppShell({ nav, brandTitle, brandSubtitle, accent, searchTo, sea
   const sidebar = (compact: boolean) => (
     <div className="flex h-full flex-col bg-navy-900 text-slate-300">
       <div className={cn('flex items-center gap-3 border-b border-white/10 px-4 py-4', compact && 'justify-center px-2')}>
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-white/10 text-gold"><Crown className="size-5" /></span>
+        <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-lg bg-white/10 text-gold">{brandLogo ? <img src={brandLogo} alt="" className="size-full object-contain" /> : <Crown className="size-5" />}</span>
         {!compact && <div className="min-w-0"><p className="truncate text-sm font-bold text-white">{brandTitle}</p><p className="truncate text-[11px] text-slate-400">{brandSubtitle}</p></div>}
       </div>
       <nav className="flex-1 space-y-0.5 overflow-y-auto p-3" aria-label="Main">
@@ -110,7 +114,7 @@ export function AppShell({ nav, brandTitle, brandSubtitle, accent, searchTo, sea
             </div>
           </div>
         </header>
-        <main className="flex-1 p-4 sm:p-6"><Outlet /></main>
+        <main className="flex-1 p-4 sm:p-6">{banner}<Outlet /></main>
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 // Shared domain types. Mirrors the REST resources the future Laravel API should expose.
 
-export type Role = 'super_admin' | 'hotel_owner'
+export type Role = 'super_admin' | 'hotel_owner' | 'hotel_staff'
 export type HotelStatus = 'active' | 'suspended'
 /** A plan's id. It was a fixed list of three; now the Super Admin can create plans, so any text id is valid. */
 export type PlanId = string
@@ -10,8 +10,19 @@ export interface User {
   name: string
   email: string
   role: Role
-  /** null for super_admin. Hotel owners are bound to exactly one tenant. */
+  /** null for super_admin. Hotel owners and staff are bound to exactly one tenant. */
   tenantId: string | null
+  /** Staff only: what the owner allowed, e.g. ['bookings.view','bookings.manage']. The owner always has everything. */
+  permissions?: string[]
+}
+
+/** A staff login created by the hotel owner (max 3 per hotel). */
+export interface StaffUser {
+  id: string
+  name: string
+  email: string
+  permissions: string[]
+  createdAt?: string
 }
 
 /** Session as held by the frontend. Real auth (tokens, roles, tenants) belongs to Laravel. */
@@ -52,6 +63,14 @@ export interface Hotel {
   currency: string // ISO 4217, e.g. AFN
   dateFormat: string
   contactEmail: string
+  /** % of a booking's service charge that is shared among the eligible staff (default 10). */
+  serviceChargePercent?: number
+  /** % of photography/videography money that belongs to the vendor (default 50 = half and half). */
+  vendorSharePercent?: number
+  /** Last day the hotel may use the system (trial / cash subscription). null = no end date. */
+  subscriptionEndsAt?: string | null
+  /** Days left (negative = ended, null = no end date). */
+  daysLeft?: number | null
 }
 
 /** Tenant == Hotel in this prototype. */
@@ -85,10 +104,27 @@ export interface Booking extends TenantOwned {
   discount: number
   advancePaid: number
   /** Additional payments recorded after the advance. */
-  payments: { date: string; amount: number }[]
+  payments: { date: string; amount: number; method?: 'cash'; note?: string | null }[]
+  /** Cancelled booking: cash given back to the client (the rest of the received money is kept). */
+  refundAmount?: number
+  cancelReason?: string | null
   status: BookingStatus
   notes: string
   createdAt: string
+  /** Set when the event was marked completed. */
+  completedAt?: string | null
+  /** The photographer / videographer who gets his share of the photography money. */
+  vendorName?: string | null
+  /** "Extra exchanges" of the event: hall rent, other charges ... (money in). */
+  extras?: { label: string; amount: number }[]
+  /** DEMO only: the saved staff shares of the service charge (the server keeps them in service_charge_shares). */
+  serviceShares?: { employeeId: string; employee: string; amount: number }[]
+}
+
+/** What happened to the warehouse when a booking was saved (Laravel: `requisition` in the response). */
+export interface RequisitionResult {
+  status: 'issued' | 'shortage' | 'draft' | 'none'
+  shortages: { name: string; unit: string; required: number; available: number }[]
 }
 
 export interface MenuIngredient {
@@ -270,6 +306,11 @@ export interface DashboardStatistics {
   yearBookingRevenue: number
   monthFoodCost: number
   yearFoodCost: number
+  /** Extra exchanges (hall rent ...) and the service charge paid to the staff. */
+  monthExtras: number
+  yearExtras: number
+  monthServiceCharge: number
+  yearServiceCharge: number
   monthExternalIncome: number
   yearExternalIncome: number
   monthProfit: number
@@ -281,7 +322,7 @@ export interface DashboardStatistics {
   stockValue: number
   totalEmployees: number
   salaryPaidThisMonth: number
-  monthly: { month: string; income: number; expenses: number; expenseBreakdown: Record<string, number>; salaries: number; stock: number; bookingRevenue: number; foodCost: number; externalIncome: number; profit: number; weddings: number }[]
+  monthly: { month: string; income: number; expenses: number; expenseBreakdown: Record<string, number>; salaries: number; stock: number; bookingRevenue: number; extras: number; foodCost: number; serviceCharge: number; externalIncome: number; profit: number; weddings: number }[]
   recentBookings: Booking[]
   lowStock: InventoryItem[]
   upcoming: Booking[]
@@ -292,19 +333,60 @@ export interface DashboardStatistics {
   todayBookings: number
 }
 
+/** One event's profit or loss, line by line. */
+export interface EventProfit {
+  /** What the client pays. */
+  clientTotal: number
+  /** Photography/videography money that belongs to the vendor (50/50 by default). */
+  vendorShare: number
+  vendorName?: string | null
+  /** Total event revenue = clientTotal - vendorShare. */
+  revenue: number
+  extras: { label: string; amount: number }[]
+  extrasTotal: number
+  foodCost: number
+  /** false = the stock was not issued yet, so the food cost is an estimate */
+  foodIssued: boolean
+  foodItems: { item: string; unit: string; quantity: number; cost: number }[]
+  /** Service charge paid to the staff. */
+  serviceCharge: number
+  serviceShares: { employeeId: string; employee: string; amount: number }[]
+  /** true = saved when the event was completed, false = estimate */
+  serviceFinal: boolean
+  /** Total event expenses = food + service charge. */
+  expenses: number
+  /** (revenue + extras) - expenses. Negative = loss. */
+  profit: number
+}
+
 export interface ProfitLossReport {
   period: 'month' | 'year'
   year: number
   month: number | null
   totals: {
+    /** What the clients pay (before the vendor's share). */
     bookingRevenue: number
+    vendorShare: number
+    /** Total event revenue = clients pay - vendor share. */
+    eventRevenue: number
+    /** Extra exchanges (hall rent, other charges). */
+    extras: number
     foodCost: number
+    serviceCharge: number
+    /** Total event expenses = food + service charge. */
+    eventExpenses: number
+    /** (event revenue + extras) - event expenses = the sum of the event profits. */
+    eventsProfit: number
     bookingsProfit: number
     externalIncome: number
+    /** Office expenses typed by the owner. */
     expenses: number
+    /** Base salaries paid (without the service charge). */
     salaries: number
     /** expenses + salaries */
+    officeExpenses: number
     costs: number
+    /** eventsProfit - officeExpenses (+ external income). Negative = loss. */
     profit: number
     isLoss: boolean
     stockPurchased: number
@@ -316,13 +398,25 @@ export interface ProfitLossReport {
     reference: string
     clientName: string
     eventDate: string
+    status: BookingStatus
+    completed: boolean
     guests: number
     bookedTotal: number
+    vendorShare: number
+    vendorName?: string | null
+    revenue: number
+    extras: { label: string; amount: number }[]
+    extrasTotal: number
     received: number
     foodCost: number
-    /** false = the stock was not issued yet, so the food cost is an estimate */
     foodIssued: boolean
     foodItems: { item: string; unit: string; quantity: number; cost: number }[]
+    serviceCharge: number
+    serviceShares: { employeeId: string; employee: string; amount: number }[]
+    eventExpenses: number
+    /** Profit of this event (negative = loss). */
+    profit: number
+    /** Old name of `profit`. */
     remaining: number
   }[]
   externalIncome: { source: string; count: number; amount: number }[]
@@ -330,3 +424,23 @@ export interface ProfitLossReport {
   salaries: { employee: string; months: number; amount: number }[]
   stockPurchases: { item: string; unit: string; quantity: number; amount: number }[]
 }
+
+/** One line of the hotel's audit log (who changed what). */
+export interface AuditEntry {
+  id: string
+  at: string // ISO date-time
+  userId: string | number | null
+  user: string | null
+  event: string // created | updated | deleted | login | backup | export ...
+  subjectType: string | null
+  subjectId: string | null
+  label: string | null
+  old: Record<string, unknown> | null
+  new: Record<string, unknown> | null
+}
+
+export interface AuditFilters { event?: string; subjectType?: string; q?: string; from?: string; to?: string; page?: number; perPage?: number }
+export interface AuditPage { data: AuditEntry[]; meta: { page: number; perPage: number; total: number; lastPage: number } }
+
+/** A backup file of the hotel's data. */
+export interface BackupInfo { id: string; kind: 'manual' | 'auto' | 'before_delete'; size: number; createdAt: string }

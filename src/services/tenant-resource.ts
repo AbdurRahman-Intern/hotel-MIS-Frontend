@@ -1,5 +1,6 @@
 import { api, AppError } from '@/lib/axios'
 import { requireTenantId } from '@/stores/auth.store'
+import { recordAudit } from './audit.service'
 
 /**
  * tenant-resource.ts  -  ready-made list / get / create / update / remove for one API collection.
@@ -68,6 +69,7 @@ export function tenantResource<T extends Owned>(path: string, idPrefix: string) 
     }
     const tenantId = requireTenantId()
     const { data } = await api.post<T>(`/${path}`, { ...input, id: newId(idPrefix), tenantId })
+    void recordAudit('created', path, data as unknown as Record<string, unknown>, null, data as unknown as Record<string, unknown>)
     return data
   }
 
@@ -79,8 +81,9 @@ export function tenantResource<T extends Owned>(path: string, idPrefix: string) 
       const { data } = await api.patch<T>(`/${path}/${id}`, safe)
       return data
     }
-    await get(id) // demo: check ownership first
+    const before = await get(id) // demo: check ownership first
     const { data } = await api.patch<T>(`/${path}/${id}`, safe)
+    void recordAudit('updated', path, data as unknown as Record<string, unknown>, before as unknown as Record<string, unknown>, safe as Record<string, unknown>)
     return data
   }
 
@@ -90,8 +93,9 @@ export function tenantResource<T extends Owned>(path: string, idPrefix: string) 
       await api.delete(`/${path}/${id}`)
       return
     }
-    await get(id) // demo: check ownership first
+    const before = await get(id) // demo: check ownership first
     await api.delete(`/${path}/${id}`)
+    void recordAudit('deleted', path, before as unknown as Record<string, unknown>, before as unknown as Record<string, unknown>, null)
   }
 
   return { list, get, create, update, remove }

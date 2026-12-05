@@ -14,9 +14,9 @@ import { Button, PageHeader, QueryBoundary, SectionCard, Select } from '@/compon
 /**
  * ProfitLossPage  -  the full profit / loss report, with the rows behind every number.
  *
- *   per booking:    remaining = booking value - food served from stock (menu items x guests, at stock price)
- *   bookings profit = the sum of what remains of every booking
- *   profit          = bookings profit + external income - expenses - salaries paid     (negative = LOSS)
+ *   per event:  profit = (event revenue + extra exchanges) - event expenses (food from stock + staff service charge)
+ *               event revenue = what the client pays - the photographer/videographer share (50/50 by default)
+ *   net profit  = sum of event profits - office expenses (typed expenses + salaries)  (+ external income)  (negative = LOSS)
  *   Stock that was only BOUGHT is shown as information; it becomes a cost when it is served at a booking.
  *
  * Pick Monthly or Yearly at the top. All numbers come from the server (or the demo calculation);
@@ -87,11 +87,15 @@ export function ProfitLossPage() {
             <SectionCard title={t('profit.howTitle')} subtitle={t('profit.formula')}>
               <table className="w-full text-sm" data-testid="pl-calc"><tbody>
                 <tr><td className="py-1.5">{t('profit.bookingValue')}</td><td className="text-end">{money(r.totals.bookingRevenue)}</td></tr>
+                <tr><td className="py-1.5 text-muted">− {t('profit.vendorShare')}</td><td className="text-end">{money(r.totals.vendorShare)}</td></tr>
+                <tr className="border-t border-line"><td className="py-1.5">{t('profit.eventRevenue')}</td><td className="text-end">{money(r.totals.eventRevenue)}</td></tr>
+                <tr><td className="py-1.5">+ {t('profit.extras')}</td><td className="text-end">{money(r.totals.extras)}</td></tr>
                 <tr><td className="py-1.5 text-muted">− {t('profit.foodServed')}</td><td className="text-end">{money(r.totals.foodCost)}</td></tr>
-                <tr className="border-t border-line font-semibold"><td className="py-1.5">{t('profit.bookingsProfit')}</td><td className="text-end">{money(r.totals.bookingsProfit)}</td></tr>
-                <tr><td className="py-1.5">+ {t('profit.externalIncome')}</td><td className="text-end">{money(r.totals.externalIncome)}</td></tr>
+                <tr><td className="py-1.5 text-muted">− {t('profit.serviceCharge')}</td><td className="text-end">{money(r.totals.serviceCharge)}</td></tr>
+                <tr className="border-t border-line font-semibold"><td className="py-1.5">{t('profit.bookingsProfit')}</td><td className="text-end">{money(r.totals.eventsProfit)}</td></tr>
                 <tr><td className="py-1.5 text-muted">− {t('profit.expenses')}</td><td className="text-end">{money(r.totals.expenses)}</td></tr>
                 <tr><td className="py-1.5 text-muted">− {t('profit.salaries')}</td><td className="text-end">{money(r.totals.salaries)}</td></tr>
+                {r.totals.externalIncome > 0 && <tr><td className="py-1.5">+ {t('profit.externalIncome')}</td><td className="text-end">{money(r.totals.externalIncome)}</td></tr>}
                 <tr className={cn('border-t-2 border-line text-base font-bold', r.totals.isLoss ? 'text-red-600' : 'text-emerald-600')}><td className="py-2">{r.totals.isLoss ? t('profit.loss') : t('profit.profit')}</td><td className="text-end">{r.totals.isLoss ? '− ' : ''}{money(Math.abs(r.totals.profit))}</td></tr>
               </tbody></table>
             </SectionCard>
@@ -99,28 +103,33 @@ export function ProfitLossPage() {
             {/* 3. Every booking: value, food from stock, what remains */}
             <SectionCard title={t('profit.perBooking')} subtitle={t('profit.perBookingNote')}>
               <TableShell>
-                <thead><tr><th className="th">{t('bookings.reference')}</th><th className="th">{t('bookings.clientName')}</th><th className="th">{t('common.date')}</th><th className="th text-end">{t('profit.guests')}</th><th className="th text-end">{t('profit.booked')}</th><th className="th text-end">{t('profit.foodServed')}</th><th className="th text-end">{t('profit.remaining')}</th></tr></thead>
+                <thead><tr><th className="th">{t('bookings.reference')}</th><th className="th">{t('bookings.clientName')}</th><th className="th">{t('common.date')}</th><th className="th text-end">{t('profit.booked')}</th><th className="th text-end">{t('profit.vendorShare')}</th><th className="th text-end">{t('profit.extras')}</th><th className="th text-end">{t('profit.foodServed')}</th><th className="th text-end">{t('profit.serviceCharge')}</th><th className="th text-end">{t('profit.eventProfit')}</th></tr></thead>
                 <tbody data-testid="pl-bookings">
-                  {r.bookings.length === 0 ? <Empty cols={7} /> : r.bookings.map((b) => (
+                  {r.bookings.length === 0 ? <Empty cols={9} /> : r.bookings.map((b) => (
                     <Fragment key={b.reference}>
                       <tr className="border-t border-line align-top">
-                        <td className="td ltr-isolate">{b.reference}</td><td className="td">{b.clientName}</td><td className="td whitespace-nowrap">{date(b.eventDate)}</td>
-                        <td className="td text-end">{num(b.guests)}</td>
+                        <td className="td ltr-isolate">{b.reference}{b.completed && <span className="ms-1 text-xs text-emerald-600">✓</span>}</td><td className="td">{b.clientName}</td><td className="td whitespace-nowrap">{date(b.eventDate)}</td>
                         <td className="td whitespace-nowrap text-end">{money(b.bookedTotal)}</td>
+                        <td className="td whitespace-nowrap text-end">{money(b.vendorShare)}</td>
+                        <td className="td whitespace-nowrap text-end">{money(b.extrasTotal)}</td>
                         <td className="td whitespace-nowrap text-end">{money(b.foodCost)}{!b.foodIssued && b.foodCost > 0 && <span className="ms-1 text-xs text-amber-600" title={t('profit.estimateHint')}>*</span>}</td>
-                        <td className={cn('td whitespace-nowrap text-end font-semibold', b.remaining < 0 ? 'text-red-600' : 'text-emerald-700')}>{money(b.remaining)}</td>
+                        <td className="td whitespace-nowrap text-end">{money(b.serviceCharge)}{!b.completed && b.serviceCharge > 0 && <span className="ms-1 text-xs text-amber-600" title={t('profit.estimateHint')}>*</span>}</td>
+                        <td className={cn('td whitespace-nowrap text-end font-semibold', b.profit < 0 ? 'text-red-600' : 'text-emerald-700')}>{money(b.profit)}</td>
                       </tr>
-                      {b.foodItems.length > 0 && (
-                        <tr><td className="td pt-0 text-xs text-muted" colSpan={7}>
-                          {b.foodItems.map((f) => `${f.item} ${num(f.quantity)} ${f.unit} = ${money(f.cost)}`).join(' · ')}
+                      {(b.foodItems.length > 0 || b.extras.some((x) => x.amount > 0)) && (
+                        <tr><td className="td pt-0 text-xs text-muted" colSpan={9}>
+                          {[...b.extras.filter((x) => x.amount > 0).map((x) => `${x.label} ${money(x.amount)}`), ...b.foodItems.map((f) => `${f.item} ${num(f.quantity)} ${f.unit} = ${money(f.cost)}`)].join(' · ')}
                         </td></tr>)}
                     </Fragment>))}
                   {r.bookings.length > 0 && (
                     <tr className="border-t-2 border-line bg-slate-50 font-semibold">
-                      <td className="td" colSpan={4}>{t('profit.bookingsProfit')}</td>
+                      <td className="td" colSpan={3}>{t('profit.bookingsProfit')}</td>
                       <td className="td whitespace-nowrap text-end">{money(r.totals.bookingRevenue)}</td>
+                      <td className="td whitespace-nowrap text-end">{money(r.totals.vendorShare)}</td>
+                      <td className="td whitespace-nowrap text-end">{money(r.totals.extras)}</td>
                       <td className="td whitespace-nowrap text-end">{money(r.totals.foodCost)}</td>
-                      <td data-testid="pl-bookings-sum" className="td whitespace-nowrap text-end">{money(r.totals.bookingsProfit)}</td>
+                      <td className="td whitespace-nowrap text-end">{money(r.totals.serviceCharge)}</td>
+                      <td data-testid="pl-bookings-sum" className="td whitespace-nowrap text-end">{money(r.totals.eventsProfit)}</td>
                     </tr>)}
                 </tbody>
               </TableShell>

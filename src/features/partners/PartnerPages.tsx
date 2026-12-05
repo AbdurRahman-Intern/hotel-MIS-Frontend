@@ -78,7 +78,7 @@ export function PartnerForm() {
       return editing ? partnerService.updatePartner(id!, v) : partnerService.createPartner({ ...v, transactions: v.investment > 0 ? [{ date: v.startDate, type: 'contribution', amount: v.investment, note: 'Initial investment' }] : [] })
     },
     onSuccess: async () => { await invalidate('partners'); toast.success(t(editing ? 'partners.updated' : 'partners.created')); navigate('/hotel/partners') },
-    onError: (e) => { if (e instanceof Error && e.message === 'share_over') setError('sharePercent', { message: 'validation.shareOver' }); else toast.error(t('errors.generic')) },
+    onError: (e) => { if (e instanceof Error && (e.message === 'share_over' || e.message === 'share_over_100' || (e as { fields?: Record<string, string[]> }).fields?.sharePercent)) setError('sharePercent', { message: 'validation.shareOver' }); else toast.error(t('errors.generic')) },
   })
   const title = t(editing ? 'partners.edit' : 'partners.add')
   return (

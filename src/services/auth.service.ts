@@ -9,7 +9,7 @@ const DEMO = import.meta.env.VITE_DEMO_MODE === 'true'
 type DemoUserRecord = User & { passwordHash: string }
 
 /** SHA-256 of a text, as hex. Demo mode only: compares the typed password with the demo record. */
-async function sha256(text: string): Promise<string> {
+export async function sha256(text: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
   return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('')
 }
@@ -35,9 +35,10 @@ async function demoLogin(email: string, password: string): Promise<User> {
 
 /** DEMO ONLY. Throws 'hotel_suspended' for owners of suspended hotels (Laravel does this server-side). */
 async function assertHotelActive(user: User): Promise<void> {
-  if (user.role === 'hotel_owner' && user.tenantId) {
+  if ((user.role === 'hotel_owner' || user.role === 'hotel_staff') && user.tenantId) {
     const { data: hotel } = await api.get<Hotel>(`/hotels/${user.tenantId}`)
     if (hotel.status === 'suspended') throw new AppError('forbidden', 'hotel_suspended')
+    if (hotel.subscriptionEndsAt && hotel.subscriptionEndsAt < new Date().toISOString().slice(0, 10)) throw new AppError('forbidden', 'subscription_expired')
   }
 }
 
@@ -97,6 +98,18 @@ export const authService = {
    * @throws  AppError('network') when the API is down, so the UI can show "API unreachable"
    *          instead of silently logging the user out.
    */
+  /** Laravel: POST /auth/forgot-password. Always succeeds (the server does not reveal if the e-mail exists). Demo: nothing is sent. */
+  async forgotPassword(email: string): Promise<void> {
+    if (DEMO) return
+    await api.post('/auth/forgot-password', { email: email.trim().toLowerCase() })
+  },
+
+  /** Laravel: POST /auth/reset-password. Throws validation when the link is invalid or expired. */
+  async resetPassword(input: { email: string; token: string; password: string; passwordConfirmation: string }): Promise<void> {
+    if (DEMO) throw new AppError('validation', 'demo_no_reset')
+    await api.post('/auth/reset-password', input)
+  },
+
   async restore(_userId?: string): Promise<User | null> {
     const saved = tokenStore.get()
     if (!saved) return null // never logged in on this browser

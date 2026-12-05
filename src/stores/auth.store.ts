@@ -30,9 +30,9 @@ export const useAuth = create<AuthState>()(
   ),
 )
 
-/** Returns the tenant of the authenticated hotel owner. The ONLY source of tenant context for data services. */
+/** Returns the tenant of the authenticated hotel owner or staff user. The ONLY source of tenant context for data services. */
 export function requireTenantId(): string {
   const u = useAuth.getState().user
-  if (!u || u.role !== 'hotel_owner' || !u.tenantId) throw new Error('forbidden: no tenant context')
+  if (!u || (u.role !== 'hotel_owner' && u.role !== 'hotel_staff') || !u.tenantId) throw new Error('forbidden: no tenant context')
   return u.tenantId
 }

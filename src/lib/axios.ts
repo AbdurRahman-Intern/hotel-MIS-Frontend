@@ -34,7 +34,7 @@ export class AppError extends Error {
 /** The JSON body Laravel sends with an error. */
 type LaravelErrorBody = {
   message?: string
-  code?: string // e.g. 'hotel_suspended'
+  code?: string // e.g. 'hotel_suspended', 'subscription_expired'
   errors?: Record<string, string[]>
 }
 
@@ -47,7 +47,7 @@ export function toAppError(e: unknown): AppError {
     const body = e.response.data as LaravelErrorBody | undefined
 
     if (status === 404) return new AppError('not_found', 'Not found')
-    if (status === 401 || status === 403) return new AppError('forbidden', body?.code ?? 'forbidden')
+    if (status === 401 || status === 403 || status === 402) return new AppError('forbidden', body?.code ?? 'forbidden') // 402 = subscription_expired
     if (status === 422) return new AppError('validation', body?.message ?? 'Validation failed', body?.errors)
     return new AppError('server', body?.message ?? e.message)
   }
