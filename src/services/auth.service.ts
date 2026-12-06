@@ -110,6 +110,12 @@ export const authService = {
     await api.post('/auth/reset-password', input)
   },
 
+  /** Laravel: POST /auth/change-password. Other devices are logged out by the server. Demo: not available. */
+  async changePassword(input: { currentPassword: string; password: string; passwordConfirmation: string }): Promise<void> {
+    if (DEMO) throw new AppError('validation', 'demo_no_reset')
+    await api.post('/auth/change-password', input)
+  },
+
   async restore(_userId?: string): Promise<User | null> {
     const saved = tokenStore.get()
     if (!saved) return null // never logged in on this browser

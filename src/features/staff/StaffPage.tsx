@@ -110,7 +110,7 @@ export function StaffPage() {
           {error && <p role="alert" className="rounded-lg bg-red-50 p-2.5 text-sm text-red-700">{error}</p>}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('staff.name')} required><Input name="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
-            <Field label={t('staff.email')} required><Input name="email" type="email" dir="ltr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
+            <Field label={t('staff.email')} required><Input name="email" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} dir="ltr" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
           </div>
           <Field label={t('staff.password')} required={!editing} hint={editing ? t('staff.passwordKeep') : t('staff.passwordHint')}>
             <Input name="password" type="text" dir="ltr" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />

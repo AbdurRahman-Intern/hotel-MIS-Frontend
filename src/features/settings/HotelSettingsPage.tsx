@@ -69,7 +69,7 @@ export function HotelSettingsPage() {
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label={t('settings.hotelName')} required error={errors.name?.message}><Input {...register('name')} /></Field>
               <Field label={t('common.phone')} required error={errors.phone?.message}><Input dir="ltr" {...register('phone')} /></Field>
-              <Field label={t('settings.contactEmail')} required error={errors.contactEmail?.message}><Input dir="ltr" type="email" {...register('contactEmail')} /></Field>
+              <Field label={t('settings.contactEmail')} required error={errors.contactEmail?.message}><Input dir="ltr" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register('contactEmail')} /></Field>
               <Field label={t('settings.currency')} required hint={t('settings.currencyHint')}>
                 <Select {...register('currency')}><option value="AFN">AFN</option><option value="USD">USD</option><option value="EUR">EUR</option></Select>
               </Field>

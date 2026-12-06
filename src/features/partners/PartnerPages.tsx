@@ -89,7 +89,7 @@ export function PartnerForm() {
           <SectionCard title={t('partners.info')}><div className="space-y-3.5">
             <Field label={t('partners.fullName')} required error={errors.fullName?.message}><Input {...register('fullName')} /></Field>
             <Field label={t('common.phone')} required error={errors.phone?.message}><Input dir="ltr" {...register('phone')} /></Field>
-            <Field label={t('common.email')} error={errors.email?.message}><Input dir="ltr" type="email" {...register('email')} /></Field>
+            <Field label={t('common.email')} error={errors.email?.message}><Input dir="ltr" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register('email')} /></Field>
             <Field label={t('common.address')}><Textarea rows={2} {...register('address')} /></Field>
           </div></SectionCard>
           <SectionCard title={t('partners.investmentShare')}><div className="space-y-3.5">

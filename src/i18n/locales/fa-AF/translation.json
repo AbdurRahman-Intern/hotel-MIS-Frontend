@@ -84,6 +84,10 @@
     "pastDate": "تاریخ محفل نمی‌تواند قبل از امروز باشد"
   },
   "auth": {
+    "changeTitle": "رمز عبور خود را انتخاب کنید",
+    "changeHint": "رمز عبور شما به طور خودکار ساخته شده است. برای ادامه رمز جدید تعیین کنید.",
+    "currentPassword": "رمز عبور فعلی",
+    "changeInvalid": "رمز فعلی اشتباه است یا رمز جدید ضعیف است.",
     "demoAdmin": "مدیر پلتفرم",
     "demoRoyal": "مالک – Royal Wedding Hall",
     "demoKabul": "مالک – Kabul Grand Hotel",
@@ -994,7 +998,7 @@
     "name": "نام",
     "email": "ایمیل",
     "password": "رمز عبور",
-    "passwordHint": "حداقل ۸ حرف.",
+    "passwordHint": "حداقل ۸ حرف شامل حروف بزرگ و کوچک و عدد.",
     "passwordKeep": "برای حفظ رمز فعلی خالی بگذارید.",
     "access": "دسترسی",
     "permissions": "صلاحیت‌ها",

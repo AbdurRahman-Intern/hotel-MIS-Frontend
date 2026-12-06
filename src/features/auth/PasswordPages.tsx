@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 import { authService } from '@/services/auth.service'
+import { useAuth } from '@/stores/auth.store'
+import { homeFor } from '@/components/RouteGuards'
 import { AppError } from '@/lib/axios'
 import { Button, Field, Input } from '@/components/ui'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
@@ -35,7 +37,7 @@ export function ForgotPasswordPage() {
     <Shell title={t('auth.forgotTitle')} hint={t('auth.forgotHint')}>
       {sent ? <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{t('auth.forgotSent')}</p> : (
         <form onSubmit={submit} className="space-y-4">
-          <Field label={t('auth.email')} required><Input type="email" dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
+          <Field label={t('auth.email')} required><Input type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} dir="ltr" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
           <Button type="submit" loading={busy} className="w-full py-2.5">{t('auth.sendLink')}</Button>
         </form>)}
       <p className="mt-6 text-center text-sm"><Link to="/login" className="text-brand-600 hover:underline">{t('auth.backToLogin')}</Link></p>
@@ -70,6 +72,42 @@ export function ResetPasswordPage() {
         <Field label={t('auth.confirmPassword')} required><Input type="password" dir="ltr" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
         <Button type="submit" loading={busy} className="w-full py-2.5">{t('auth.resetButton')}</Button>
       </form>
+    </Shell>
+  )
+}
+
+/** /change-password  -  forced after a generated/reset password (server flag mustChangePassword). */
+export function ChangePasswordPage() {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const user = useAuth((s) => s.user)
+  const setSession = useAuth((s) => s.setSession)
+  const [current, setCurrent] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!user) return <Navigate to="/login" replace />
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setError('')
+    if (password !== confirm) return setError(t('auth.passwordMismatch'))
+    setBusy(true)
+    try {
+      await authService.changePassword({ currentPassword: current, password, passwordConfirmation: confirm })
+      setSession({ ...user, mustChangePassword: false })
+      toast.success(t('auth.resetDone')); navigate(homeFor(user.role), { replace: true })
+    } catch (err) { setError(err instanceof AppError && err.code === 'validation' ? t('auth.changeInvalid') : t('errors.generic')) } finally { setBusy(false) }
+  }
+  return (
+    <Shell title={t('auth.changeTitle')} hint={t('auth.changeHint')}>
+      <form onSubmit={submit} className="space-y-4">
+        {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>}
+        <Field label={t('auth.currentPassword')} required><Input type="password" dir="ltr" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} /></Field>
+        <Field label={t('auth.newPassword')} required hint={t('staff.passwordHint')}><Input type="password" dir="ltr" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
+        <Field label={t('auth.confirmPassword')} required><Input type="password" dir="ltr" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} /></Field>
+        <Button type="submit" loading={busy} className="w-full py-2.5">{t('auth.resetButton')}</Button>
+      </form>
+      <p className="mt-6 text-center text-sm"><button type="button" className="text-brand-600 hover:underline" onClick={() => { void authService.logout().then(() => { useAuth.getState().logout(); navigate('/login', { replace: true }) }) }}>{t('auth.logout')}</button></p>
     </Shell>
   )
 }

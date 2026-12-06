@@ -14,6 +14,7 @@ export function RequireRole({ role, roles }: { role?: Role; roles?: Role[] }) {
   const location = useLocation()
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   if (!(roles ?? [role]).includes(user.role)) return <Navigate to="/unauthorized" replace />
+  if (user.mustChangePassword) return <Navigate to="/change-password" replace /> // generated password: choose your own first
   return <Outlet />
 }
 

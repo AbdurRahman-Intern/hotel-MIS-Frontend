@@ -79,7 +79,7 @@ export function LoginPage() {
           <form onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4" noValidate>
             {formError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</div>}
             <Field label={t('auth.email')} required error={errors.email?.message}>
-              <Input type="email" dir="ltr" autoComplete="username" placeholder="name@example.com" {...register('email')} />
+              <Input type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} dir="ltr" autoComplete="username" placeholder="name@example.com" {...register('email')} />
             </Field>
             <Field label={t('auth.password')} required error={errors.password?.message}>
               <div className="relative">

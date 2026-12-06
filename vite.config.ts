@@ -7,6 +7,10 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
+    
+    // ...keep your existing alias config here
+    dedupe: ['react', 'react-dom'],
+  
   },
   server: { host: 'localhost', port: 5173, strictPort: true },
 })

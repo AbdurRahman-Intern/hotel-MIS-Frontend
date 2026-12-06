@@ -14,6 +14,8 @@ export interface User {
   tenantId: string | null
   /** Staff only: what the owner allowed, e.g. ['bookings.view','bookings.manage']. The owner always has everything. */
   permissions?: string[]
+  /** true after a generated/reset password: the user must choose their own before using the app. */
+  mustChangePassword?: boolean
 }
 
 /** A staff login created by the hotel owner (max 3 per hotel). */

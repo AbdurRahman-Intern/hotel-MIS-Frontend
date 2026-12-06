@@ -84,6 +84,10 @@
     "pastDate": "Booking date can not be before today"
   },
   "auth": {
+    "changeTitle": "Choose your own password",
+    "changeHint": "Your password was generated for you. Set a new one to continue.",
+    "currentPassword": "Current password",
+    "changeInvalid": "The current password is wrong, or the new one is too weak.",
     "demoAdmin": "Super Admin",
     "demoRoyal": "Owner – Royal Wedding Hall",
     "demoKabul": "Owner – Kabul Grand Hotel",
@@ -994,7 +998,7 @@
     "name": "Name",
     "email": "Email",
     "password": "Password",
-    "passwordHint": "At least 8 characters.",
+    "passwordHint": "At least 8 characters with upper and lower case letters and a number.",
     "passwordKeep": "Leave empty to keep the current password.",
     "access": "Access",
     "permissions": "Permissions",

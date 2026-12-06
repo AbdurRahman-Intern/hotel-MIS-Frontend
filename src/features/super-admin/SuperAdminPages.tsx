@@ -714,7 +714,7 @@ function HotelForm({
       >
         <Input
           dir="ltr"
-          type="email"
+          type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
           {...register("ownerEmail")}
           disabled={!!hotelId}
         />
@@ -866,7 +866,7 @@ function OwnerFormModal({
           error={errors.ownerEmail?.message}
           hint={t("hotels.ownerLoginNote")}
         >
-          <Input dir="ltr" type="email" {...register("ownerEmail")} />
+          <Input dir="ltr" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register("ownerEmail")} />
         </Field>
       </div>
     </Modal>
@@ -1459,7 +1459,7 @@ export function PlatformSettingsPage() {
                 label={t("superAdmin.supportEmail")}
                 error={errors.supportEmail?.message}
               >
-                <Input dir="ltr" type="email" {...register("supportEmail")} />
+                <Input dir="ltr" type="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} {...register("supportEmail")} />
               </Field>
               <Field label={t("superAdmin.supportPhone")}>
                 <Input dir="ltr" {...register("supportPhone")} />
