@@ -258,6 +258,10 @@
     "Other": "Other"
   },
   "bookings": {
+    "actualGuests": "Actual number of guests",
+    "actualGuestsHint": "Used to calculate the final food total.",
+    "notRecorded": "Not recorded",
+    "serviceRateHint": "5% or 7% of the food total is calculated automatically.",
     "title": "Booking management",
     "subtitle": "View, manage and track all event bookings",
     "add": "Add booking",
@@ -619,6 +623,7 @@
     "deleted": "Loan deleted"
   },
   "partners": {
+    "yearResult": "Share of {{year}} profit / loss",
     "title": "Partners",
     "subtitle": "Manage partners, profit share and cash-out",
     "add": "Add partner",
@@ -914,6 +919,12 @@
     "atStockPrice": "at stock price"
   },
   "profit": {
+    "partnersTitle": "Partners' share of the result",
+    "partnersProfitNote": "Each active partner gets his % of the net profit.",
+    "partnersLossNote": "Each active partner carries his % of the net loss.",
+    "profitShare": "Profit share",
+    "lossShare": "Loss share",
+    "hotelKeeps": "Stays with the hotel (shares not owned by partners)",
     "title": "Profit / loss",
     "subtitle": "Per-event profit minus office expenses. Red means a loss.",
     "monthly": "Monthly",

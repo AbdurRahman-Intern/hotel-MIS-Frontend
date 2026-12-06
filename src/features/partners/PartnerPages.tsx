@@ -13,6 +13,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { useInvalidate, usePartners } from '@/hooks/queries'
 import { calcPartner, sum } from '@/lib/domain'
 import { Badge, Button, Card, ConfirmDialog, DirIcon, EmptyState, Field, IconButton, Input, LinkButton, Modal, PageHeader, Pagination, QueryBoundary, SearchInput, SectionCard, Select, StatCard, StatusBadge, TableShell, Textarea, usePagination } from '@/components/ui'
+import { getProfitLoss } from '@/services/profit-loss.service'
 import type { Partner } from '@/types'
 
 export function PartnersPage() {
@@ -23,6 +24,10 @@ export function PartnersPage() {
   const rows = all.filter((x) => `${x.fullName} ${x.phone}`.toLowerCase().includes(search.trim().toLowerCase()) && (!st || x.status === st))
   const p = usePagination(rows, 10, search + st)
   const calc = all.map(calcPartner)
+  // This year's net result of the hotel, shared by the partners' % (profit = gets it, loss = carries it).
+  const tenantId = useAuth((s) => s.user?.tenantId); const year = new Date().getFullYear()
+  const pl = useQuery({ queryKey: ['profit-loss', tenantId, year, 'partners'], queryFn: () => getProfitLoss(year, null), enabled: !!tenantId })
+  const resultOf = (id: string) => pl.data?.partners.find((x) => x.id === id)?.amount
   const delM = useMutation({ mutationFn: (id: string) => partnerService.deletePartner(id), onSuccess: async () => { await invalidate('partners'); toast.success(t('partners.deleted')); setDel(null) } })
   return (
     <>
@@ -41,9 +46,9 @@ export function PartnersPage() {
           </div>
           {rows.length === 0 ? <EmptyState title={t('partners.empty')} action={<LinkButton to="/hotel/partners/new"><Plus className="size-4" />{t('partners.add')}</LinkButton>} /> : <>
             <TableShell>
-              <thead><tr><th className="th">{t('common.name')}</th><th className="th">{t('common.phone')}</th><th className="th">{t('partners.investment')}</th><th className="th">{t('partners.share')}</th><th className="th">{t('partners.profitShare')}</th><th className="th">{t('partners.withdrawn')}</th><th className="th">{t('partners.balance')}</th><th className="th">{t('common.status')}</th><th className="th">{t('common.actions')}</th></tr></thead>
+              <thead><tr><th className="th">{t('common.name')}</th><th className="th">{t('common.phone')}</th><th className="th">{t('partners.investment')}</th><th className="th">{t('partners.share')}</th><th className="th">{t('partners.profitShare')}</th><th className="th">{t('partners.yearResult', { year })}</th><th className="th">{t('partners.withdrawn')}</th><th className="th">{t('partners.balance')}</th><th className="th">{t('common.status')}</th><th className="th">{t('common.actions')}</th></tr></thead>
               <tbody>{p.slice.map((x) => { const c = calcPartner(x); return (
-                <tr key={x.id} className="border-t border-line hover:bg-slate-50"><td className="td font-medium">{x.fullName}</td><td className="td"><span className="ltr-isolate">{x.phone}</span></td><td className="td">{money(x.investment)}</td><td className="td">{pct(x.sharePercent)}</td><td className="td">{money(c.profitShare)}</td><td className="td">{money(c.withdrawn)}</td><td className="td font-semibold">{money(c.balance)}</td><td className="td"><StatusBadge status={x.status} /></td>
+                <tr key={x.id} className="border-t border-line hover:bg-slate-50"><td className="td font-medium">{x.fullName}</td><td className="td"><span className="ltr-isolate">{x.phone}</span></td><td className="td">{money(x.investment)}</td><td className="td">{pct(x.sharePercent)}</td><td className="td">{money(c.profitShare)}</td><td className={`td font-medium ${(resultOf(x.id) ?? 0) < 0 ? 'text-red-600' : 'text-emerald-700'}`}>{resultOf(x.id) === undefined ? '—' : `${resultOf(x.id)! < 0 ? '− ' : ''}${money(Math.abs(resultOf(x.id)!))}`}</td><td className="td">{money(c.withdrawn)}</td><td className="td font-semibold">{money(c.balance)}</td><td className="td"><StatusBadge status={x.status} /></td>
                   <td className="td"><div className="flex gap-0.5"><Link to={`/hotel/partners/${x.id}`} aria-label={t('common.view')} title={t('common.view')} className="rounded-md p-1.5 text-brand-600 hover:bg-slate-100"><Eye className="size-4" /></Link><Link to={`/hotel/partners/${x.id}/edit`} aria-label={t('common.edit')} title={t('common.edit')} className="rounded-md p-1.5 text-brand-600 hover:bg-slate-100"><Pencil className="size-4" /></Link><IconButton label={t('common.delete')} className="text-red-500" onClick={() => setDel(x)}><Trash2 className="size-4" /></IconButton></div></td></tr>) })}</tbody>
             </TableShell><Pagination p={p} /></>}
         </Card>

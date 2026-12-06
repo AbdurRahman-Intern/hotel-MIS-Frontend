@@ -391,6 +391,10 @@ export interface ProfitLossReport {
     /** eventsProfit - officeExpenses (+ external income). Negative = loss. */
     profit: number
     isLoss: boolean
+    /** What all active partners get (or lose) together: profit x their share %. */
+    partnersShare: number
+    /** What stays with the hotel: profit - partnersShare. */
+    hotelShare: number
     stockPurchased: number
     /** Cash side, information only. */
     received: number
@@ -421,6 +425,8 @@ export interface ProfitLossReport {
     /** Old name of `profit`. */
     remaining: number
   }[]
+  /** Active partners: profit x share % (negative = his part of a loss). */
+  partners: { id: string; name: string; sharePercent: number; amount: number; isLoss: boolean }[]
   externalIncome: { source: string; count: number; amount: number }[]
   expensesByCategory: { category: string; amount: number; entries: { date: string; description: string; amount: number }[] }[]
   salaries: { employee: string; months: number; amount: number }[]

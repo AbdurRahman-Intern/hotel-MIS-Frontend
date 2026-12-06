@@ -1,7 +1,7 @@
 import { api } from '@/lib/axios'
 import { bookingService } from './bookings.service'
 import { inventoryService } from './inventory.service'
-import { employeeService, expenseService, incomeService, salaryService } from './resources.service'
+import { employeeService, expenseService, incomeService, partnerService, salaryService } from './resources.service'
 import { calcSalary, isRevenueBooking, round2, sum } from '@/lib/domain'
 import { eventProfit } from '@/lib/event-profit'
 import { loadEventContext } from './event-context'
@@ -36,9 +36,9 @@ export async function getProfitLoss(year: number, month: number | null): Promise
 
 /** DEMO MODE ONLY. Same rules as the server. */
 async function buildLocally(year: number, month: number | null): Promise<ProfitLossReport> {
-  const [bookings, items, employees, expenses, income, salaries, movements, ctx] = await Promise.all([
+  const [bookings, items, employees, expenses, income, salaries, movements, ctx, allPartners] = await Promise.all([
     bookingService.getBookings(), inventoryService.getItems(), employeeService.getEmployees(), expenseService.getExpenses(),
-    incomeService.getIncome(), salaryService.getPayments(), inventoryService.getMovements(), loadEventContext(),
+    incomeService.getIncome(), salaryService.getPayments(), inventoryService.getMovements(), loadEventContext(), partnerService.getPartners(),
   ])
   const prefix = month ? `${year}-${String(month).padStart(2, '0')}` : String(year)
   const inPeriod = (d: string) => d.startsWith(prefix)
@@ -91,11 +91,15 @@ async function buildLocally(year: number, month: number | null): Promise<ProfitL
   const officeExpenses = round2(expensesTotal + salaryTotal)
   const stockTotal = round2(sum(stockPurchases.map((r) => r.amount))) // information only, NOT a cost
   const profit = round2(eventsProfit - officeExpenses + externalTotal)
+  // Partners: each active partner gets (or carries) his % of the net result
+  const partners = allPartners.filter((p) => p.status === 'active').sort((a, b) => a.fullName.localeCompare(b.fullName))
+    .map((p) => ({ id: p.id, name: p.fullName, sharePercent: p.sharePercent, amount: round2(profit * p.sharePercent / 100), isLoss: profit < 0 }))
+  const partnersShare = round2(sum(partners.map((p) => p.amount)))
   return {
     period: month ? 'month' : 'year', year, month,
     totals: { bookingRevenue: clientTotal, vendorShare: vendor, eventRevenue, extras, foodCost, serviceCharge, eventExpenses, eventsProfit, bookingsProfit: eventsProfit,
-      externalIncome: externalTotal, expenses: expensesTotal, salaries: salaryTotal, officeExpenses, costs: officeExpenses, profit, isLoss: profit < 0, stockPurchased: stockTotal,
+      externalIncome: externalTotal, expenses: expensesTotal, salaries: salaryTotal, officeExpenses, costs: officeExpenses, profit, isLoss: profit < 0, partnersShare, hotelShare: round2(profit - partnersShare), stockPurchased: stockTotal,
       received: round2(sum(bookingRows.map((r) => r.received))), outstanding: round2(sum(bookingRows.map((r) => Math.max(0, r.bookedTotal - r.received)))) },
-    bookings: bookingRows, externalIncome, expensesByCategory, salaries: salaryRows, stockPurchases,
+    bookings: bookingRows, partners, externalIncome, expensesByCategory, salaries: salaryRows, stockPurchases,
   }
 }

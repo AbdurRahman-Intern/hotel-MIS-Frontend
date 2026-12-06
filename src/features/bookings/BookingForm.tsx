@@ -88,6 +88,9 @@ export function BookingForm() {
     reset({
       ...existing.data,
       actualGuestCount: existing.data.actualGuestCount ?? null,
+      // old bookings can have empty (null) text fields; the form needs strings
+      notes: existing.data.notes ?? '',
+      menuId: existing.data.menuId ?? '',
     })
 
     // Restore the selected percentage when the saved charge exactly matches
@@ -188,7 +191,18 @@ export function BookingForm() {
     onError: (e) => {
       if (e instanceof AppError && e.message === 'hall_taken') setError('hallName', { message: 'validation.hallTaken' })
       else if (e instanceof AppError && e.message === 'past_date') setError('eventDate', { message: 'validation.pastDate' })
-      else toast.error(t('errors.generic'))
+      else if (e instanceof AppError && e.code === 'validation') {
+        // Show what the SERVER refused (e.g. "event not started yet") instead of a silent generic error.
+        const known = Object.keys(schema.shape)
+        let first = e.message
+        for (const [key, msgs] of Object.entries(e.fields ?? {})) {
+          const msg = msgs?.[0]
+          if (!msg) continue
+          first = first === e.message ? msg : first
+          if (known.includes(key)) setError(key as keyof Values, { message: msg })
+        }
+        toast.error(first)
+      } else toast.error(e instanceof AppError && e.code === 'server' && e.message ? e.message : t('errors.generic'))
     },
   })
   const goHawala = useRef(false)
@@ -254,16 +268,16 @@ export function BookingForm() {
   {/* Actual guests — ONLY shown when editing */}
   {editing && (
     <Field
-      label="تعداد واقعی مهمانان"
+      label={t('bookings.actualGuests')}
       required={false}
       error={errors.actualGuestCount?.message}
-      hint="این تعداد برای محاسبه مبلغ نهایی غذا استفاده می‌شود."
+      hint={t('bookings.actualGuestsHint')}
     >
       <Input
         type="number"
         min={0}
         step={1}
-        placeholder="ثبت نشده"
+        placeholder={t('bookings.notRecorded')}
         {...register('actualGuestCount', {
           setValueAs: (value) => {
             if (value === '' || value == null) {
@@ -332,7 +346,7 @@ export function BookingForm() {
                   label={t('bookings.serviceCharge')}
                   required={false}
                   error={errors.serviceCharge?.message}
-                  hint="۵٪ یا ۷٪ از مجموع قیمت غذا محاسبه می‌شود."
+                  hint={t('bookings.serviceRateHint')}
                 >
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line p-2.5">
@@ -368,7 +382,7 @@ export function BookingForm() {
                 {field('discount', t('bookings.discount'), false, { number: true })}
                 {field('otherCharges', t('bookings.otherCharges'), false, { number: true })}
                
-                {editing && <Field label={t('common.status')}><Select {...register('status')}>{['draft', 'pending', 'confirmed', 'completed'].map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}</Select></Field>}
+                <Field label={t('common.status')}><Select {...register('status')}>{(editing ? ['draft', 'pending', 'confirmed', 'completed'] : ['draft', 'pending', 'confirmed']).map((s) => <option key={s} value={s}>{t(`status.${s}`)}</option>)}</Select></Field>
               </div>
             </SectionCard>
 
@@ -423,7 +437,7 @@ export function BookingForm() {
             <div className="xl:col-span-3 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-white p-4">
               <Button variant="secondary" onClick={() => navigate(-1)}>{t('common.cancel')}</Button>
               {!editing && <Button variant="secondary" loading={m.isPending} onClick={() => void submit('draft')}>{t('bookings.saveDraft')}</Button>}
-              <Button variant={editing ? 'primary' : 'secondary'} loading={m.isPending} onClick={() => void submit(editing ? (w.status as BookingStatus) : 'confirmed')}>{editing ? t('common.save') : t('bookings.saveConfirm')}</Button>
+              <Button variant={editing ? 'primary' : 'secondary'} loading={m.isPending} onClick={() => void submit(w.status as BookingStatus)}>{t('common.save')}</Button>
               {!editing && <Button loading={m.isPending} onClick={() => void submit('confirmed', true)}>{t('bookings.saveAndHawala')}</Button>}
             </div>
           </form>

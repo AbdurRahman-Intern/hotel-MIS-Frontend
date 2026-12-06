@@ -100,6 +100,20 @@ export function ProfitLossPage() {
               </tbody></table>
             </SectionCard>
 
+            {/* Partners: each one gets his % of the profit, or carries his % of the loss */}
+            {r.partners.length > 0 && (
+              <SectionCard title={t('profit.partnersTitle')} subtitle={t(r.totals.isLoss ? 'profit.partnersLossNote' : 'profit.partnersProfitNote')}>
+                <TableShell>
+                  <thead><tr><th className="th">{t('common.name')}</th><th className="th text-end">{t('partners.share')}</th><th className="th text-end">{t(r.totals.isLoss ? 'profit.lossShare' : 'profit.profitShare')}</th></tr></thead>
+                  <tbody data-testid="pl-partners">
+                    {r.partners.map((p) => (
+                      <tr key={p.id} className="border-t border-line"><td className="td">{p.name}</td><td className="td text-end">{p.sharePercent}%</td>
+                        <td className={cn('td text-end font-semibold', p.amount < 0 ? 'text-red-600' : 'text-emerald-700')}>{p.amount < 0 ? '− ' : ''}{money(Math.abs(p.amount))}</td></tr>))}
+                    <tr className="border-t-2 border-line bg-slate-50 font-semibold"><td className="td" colSpan={2}>{t('profit.hotelKeeps')}</td><td className="td text-end">{r.totals.hotelShare < 0 ? '− ' : ''}{money(Math.abs(r.totals.hotelShare))}</td></tr>
+                  </tbody>
+                </TableShell>
+              </SectionCard>)}
+
             {/* 3. Every booking: value, food from stock, what remains */}
             <SectionCard title={t('profit.perBooking')} subtitle={t('profit.perBookingNote')}>
               <TableShell>
