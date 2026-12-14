@@ -17,6 +17,7 @@ interface Props {
   client: string
   hall: string
   eventDate: string
+  shift: 'Day' | 'Night'
   guests: number
   menuName: string
   confirmedAt?: string | null
@@ -74,6 +75,18 @@ export function HawalaPrintSheet(props: Props) {
           <div><small>مشتری / Client</small><strong>{props.client}</strong></div>
           <div><small>تالار / Hall</small><strong>{props.hall || '—'}</strong></div>
           <div><small>تاریخ محفل / Event Date</small><strong>{props.eventDate}</strong></div>
+
+{/* Wedding shift: Day or Night */}
+<div>
+  <small>وقت محفل</small>
+  <strong>
+    {props.shift === 'Day'
+      ? 'تایم اول'
+      : props.shift === 'Night'
+        ? 'تایم دوم'
+        : '—'}
+  </strong>
+</div>
           <div><small>مهمانان ثبت‌شده / Booked Guests</small><strong dir="ltr">{value(props.guests)}</strong></div>
           <div><small>منو / Menu</small><strong>{props.menuName || '—'}</strong></div>
           <div><small>تاریخ تأیید / Confirmed On</small><strong dir="ltr">{issuedDate}</strong></div>
@@ -88,8 +101,8 @@ export function HawalaPrintSheet(props: Props) {
                 <th className="hawala-print-numeric">#</th>
                 <th>نام جنس / Ingredient</th>
                 <th className="hawala-print-numeric">مقدار / Qty</th>
-                <th>واحد / Unit</th>
-                <th className="hawala-print-numeric">فی واحد / Unit Cost</th>
+                {props.type !== 'extra_expenses' && <th>واحد / Unit</th>}
+                <th className="hawala-print-numeric">{props.type === 'extra_expenses' ? 'قیمت / Price' : 'فی واحد / Unit Cost'}</th>
                 <th className="hawala-print-numeric">مجموع / Total</th>
               </tr>
             </thead>
@@ -104,12 +117,12 @@ export function HawalaPrintSheet(props: Props) {
                     )}
                   </td>
                   <td className="hawala-print-numeric">{value(line.quantity)}</td>
-                  <td>{line.unit}</td>
+                  {props.type !== 'extra_expenses' && <td>{line.unit}</td>}
                   <td className="hawala-print-numeric">{line.unitPrice === null ? '—' : amount(line.unitPrice)}</td>
                   <td className="hawala-print-numeric">{line.cost === null ? '—' : amount(line.cost)}</td>
                 </tr>
               ))}
-              {props.lines.length === 0 && <tr><td colSpan={6} className="hawala-print-empty">هیچ جنسی ثبت نشده است / No items available</td></tr>}
+              {props.lines.length === 0 && <tr><td colSpan={props.type === 'extra_expenses' ? 5 : 6} className="hawala-print-empty">هیچ جنسی ثبت نشده است / No items available</td></tr>}
             </tbody>
           </table>
         </section>

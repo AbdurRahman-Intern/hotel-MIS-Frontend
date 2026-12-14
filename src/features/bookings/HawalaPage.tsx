@@ -23,6 +23,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { BookingExtraIncomePanel } from './BookingExtraIncomePanel'
 import { toast } from 'sonner'
 import {
   Drumstick,
@@ -124,7 +125,10 @@ export function HawalaPage() {
   const [replacements, setReplacements] = useState<Record<string, string>>({})
   const [freshReplacementUnits, setFreshReplacementUnits] = useState<Record<string, string>>({})
   const [additions, setAdditions] = useState<(HawalaInputLine & {localId:number})[]>([])
+  // Rows being entered are separate from lines already added to the main Hawala.
+  const [pendingAdditions, setPendingAdditions] = useState<(HawalaInputLine & {localId:number})[]>([])
   const [nextAdditionId, setNextAdditionId] = useState(1)
+  const [removedKeys, setRemovedKeys] = useState<string[]>([])
   const [extraLines, setExtraLines] = useState<(HawalaInputLine & {localId:number})[]>([])
   const [nextExtraId, setNextExtraId] = useState(1)
   const [extraRequestKey, setExtraRequestKey] = useState(() => crypto.randomUUID())
@@ -189,6 +193,8 @@ export function HawalaPage() {
     setReplacements({})
     setFreshReplacementUnits({})
     setAdditions([])
+    setRemovedKeys([])
+    setPendingAdditions([])
     setExtraLines([])
     setExtraRequestKey(crypto.randomUUID())
   }, [bookingId, type])
@@ -196,6 +202,16 @@ export function HawalaPage() {
   // Preview quantities come from the backend, not from local calculations.
   const lines = preview.data?.lines ?? []
   const confirmed = preview.data?.confirmed ?? null
+
+  // Restore saved, wedding-specific draft changes from Laravel after navigation or refresh.
+  useEffect(() => {
+    if (!preview.data || preview.data.confirmed) return
+    const saved = preview.data.draft
+    setAdditions((saved?.additions ?? []).map((r, i) => ({...r,localId:i+1})))
+    setNextAdditionId((saved?.additions?.length ?? 0)+1)
+    setRemovedKeys(saved?.removedKeys ?? [])
+  }, [bookingId, type, preview.dataUpdatedAt])
+  const visibleLines = lines.filter((line) => !removedKeys.includes(line.key))
 
   const warehouseOptions = preview.data?.warehouseOptions ?? []
   const quantityFor = (line: HawalaLine): number =>
@@ -222,7 +238,7 @@ export function HawalaPage() {
   const showQuantity = (line: HawalaLine) =>
     confirmed ? line.quantity : quantityFor(line)
 
-  const adjustmentsValid = lines.every((line) => {
+  const adjustmentsValid = visibleLines.every((line) => {
     const quantity = quantityFor(line)
     if (!Number.isFinite(quantity) || quantity <= 0 ||
         Math.abs(quantity * 100 - Math.round(quantity * 100)) > 0.000001) return false
@@ -231,8 +247,8 @@ export function HawalaPage() {
     return replacements[line.key].trim().length > 0 &&
       (freshReplacementUnits[line.key] ?? line.unit).trim().length > 0
   }) && (type !== 'godam'
-    ? new Set(lines.map((line) => shownName(line).trim().toLowerCase())).size === lines.length
-    : new Set(lines.map((line) => warehouseFor(line)?.id ?? line.key)).size === lines.length)
+    ? new Set(visibleLines.map((line) => shownName(line).trim().toLowerCase())).size === visibleLines.length
+    : new Set(visibleLines.map((line) => warehouseFor(line)?.id ?? line.key)).size === visibleLines.length)
 
   const currentRecipes = (recipes.data ?? []).filter(
     (r) => r.type === type
@@ -243,7 +259,7 @@ export function HawalaPage() {
     setFormulaLines(
       currentRecipes.map((r) => ({
         name: r.name,
-        unit: r.unit,
+        unit: type === 'extra_expenses' ? 'pcs' : r.unit,
         perPerson: r.perPerson,
         unitPrice: r.unitPrice ?? null,
         formulaType: r.formulaType ?? 'per_guest',
@@ -261,7 +277,7 @@ export function HawalaPage() {
       hawalaService.saveRecipes(
         menuId,
         type as FreshType,
-        formulaLines
+        type === 'extra_expenses' ? formulaLines.map(line => ({...line, unit:'pcs'})) : formulaLines
       ),
 
     onSuccess: async () => {
@@ -363,7 +379,7 @@ export function HawalaPage() {
   // Laravel also checks stock in a transaction, since it can change after preview.
   const hasShortage =
     type === 'godam' &&
-    lines.some(
+    visibleLines.some(
       (line) =>
         Number(warehouseFor(line)?.available ?? line.available ?? 0) < showQuantity(line)
     )
@@ -371,7 +387,7 @@ export function HawalaPage() {
   // Meat/vegetable confirmation requires a valid price for every recipe line.
   const allPricesEntered =
     type === 'godam' ||
-    lines.every((line) => getPrice(line) !== null)
+    visibleLines.every((line) => getPrice(line) !== null)
 
   const resolveExtra = (line: HawalaInputLine): HawalaInputLine & {available?: number} => {
     if (type !== 'godam') return {...line,available:undefined}
@@ -382,7 +398,7 @@ export function HawalaPage() {
     const r = resolveExtra(raw)
     if (!Number.isFinite(r.quantity) || r.quantity <= 0 || Math.abs(r.quantity * 100 - Math.round(r.quantity * 100)) > 1e-6) return false
     if (type === 'godam') return !!r.inventoryItemId && r.quantity <= (r.available ?? 0)
-    return !!r.name?.trim() && !!r.unit?.trim() && r.unitPrice !== undefined && Number.isFinite(r.unitPrice) && r.unitPrice >= 0
+    return !!r.name?.trim() && (type === 'extra_expenses' || !!r.unit?.trim()) && r.unitPrice !== undefined && Number.isFinite(r.unitPrice) && r.unitPrice >= 0
   }) && (type !== 'godam'
     ? new Set(rows.map((r) => r.name?.trim().toLowerCase())).size === rows.length
     : new Set(rows.map((r) => r.inventoryItemId)).size === rows.length)
@@ -396,24 +412,24 @@ export function HawalaPage() {
   }, 0)
   const addedKeys = new Set(additions.map((r) => type === 'godam' ? r.inventoryItemId : r.name?.trim().toLowerCase()))
   const noDuplicateAdditions = additions.every((r) =>
-    !lines.some((line) => type === 'godam' ? (replacements[line.key] || line.key) === r.inventoryItemId : shownName(line).trim().toLowerCase() === r.name?.trim().toLowerCase()))
+    !visibleLines.some((line) => type === 'godam' ? (replacements[line.key] || line.key) === r.inventoryItemId : shownName(line).trim().toLowerCase() === r.name?.trim().toLowerCase()))
     && addedKeys.size === additions.length
   const addRow = (extra: boolean) => {
     if (extra) {
       setExtraLines((prev) => [...prev, {localId:nextExtraId,quantity:1,unit:'kg',name:'',unitPrice:0,inventoryItemId:''}])
       setNextExtraId((n) => n + 1)
     } else {
-      setAdditions((prev) => [...prev, {localId:nextAdditionId,quantity:1,unit:'kg',name:'',unitPrice:0,inventoryItemId:''}])
+      setPendingAdditions((prev) => [...prev, {localId:nextAdditionId,quantity:1,unit:type === 'extra_expenses' ? 'pcs' : 'kg',name:'',unitPrice:0,inventoryItemId:''}])
       setNextAdditionId((n) => n + 1)
     }
   }
   const updateRow = (extra:boolean, rowId:number, patch:Partial<HawalaInputLine>) => {
     const change=(prev:(HawalaInputLine & {localId:number})[]) => prev.map((r) => r.localId===rowId ? {...r,...patch}:r)
-    if(extra) setExtraLines(change); else setAdditions(change)
+    if(extra) setExtraLines(change); else setPendingAdditions(change)
   }
   const removeRow = (extra:boolean, rowId:number) => {
     if(extra) setExtraLines((prev)=>prev.filter((r)=>r.localId!==rowId))
-    else setAdditions((prev)=>prev.filter((r)=>r.localId!==rowId))
+    else setPendingAdditions((prev)=>prev.filter((r)=>r.localId!==rowId))
   }
 
   const newIngredientEditor = (rows:(HawalaInputLine & {localId:number})[], extra:boolean) => (
@@ -429,12 +445,12 @@ export function HawalaPage() {
           ) : (
             <Field label="Ingredient"><Input value={row.name ?? ''} onChange={(e) => updateRow(extra,row.localId,{name:e.target.value})}/></Field>
           )}
-          {type === 'godam' ? <div className="text-sm self-end">{actual.unit ?? '—'}</div> : (
+          {type === 'extra_expenses' ? null : type === 'godam' ? <div className="text-sm self-end">{actual.unit ?? '—'}</div> : (
             <Field label="Unit"><Input value={row.unit ?? ''} onChange={(e) => updateRow(extra,row.localId,{unit:e.target.value})}/></Field>
           )}
           <Field label="Quantity"><Input type="number" min="0.01" step="0.01" value={row.quantity} onChange={(e) => updateRow(extra,row.localId,{quantity:Number(e.target.value)})}/></Field>
           {type === 'godam' ? <div className="self-end">{money(actual.unitPrice ?? 0)}</div> : (
-            <Field label="Unit price"><Input type="number" min="0" step="0.01" value={row.unitPrice ?? 0} onChange={(e) => updateRow(extra,row.localId,{unitPrice:Number(e.target.value)})}/></Field>
+            <Field label={type === 'extra_expenses' ? 'قیمت (AFN)' : 'Unit price'}><Input type="number" min="0" step="0.01" value={row.unitPrice ?? 0} onChange={(e) => updateRow(extra,row.localId,{unitPrice:Number(e.target.value)})}/></Field>
           )}
           <div className="flex items-end gap-2"><strong className="text-sm">{money(row.quantity*(actual.unitPrice??0))}</strong>
             <Button variant="ghost" onClick={() => removeRow(extra,row.localId)}><Trash2 className="size-4"/></Button>
@@ -445,25 +461,70 @@ export function HawalaPage() {
     </div>
   )
 
+  // Validate ALL main additions together, including already-staged ingredients.
+  const canAddToMain = pendingAdditions.length > 0 &&
+    validNewRows(pendingAdditions) &&
+    validNewRows([...additions, ...pendingAdditions]) &&
+    [...additions, ...pendingAdditions].every((r) =>
+      !visibleLines.some((line) => type === 'godam'
+        ? (replacements[line.key] || line.key) === r.inventoryItemId
+        : shownName(line).trim().toLowerCase() === r.name?.trim().toLowerCase()))
+
+  const saveDraftM = useMutation({
+    mutationFn: (state:{items:HawalaInputLine[];removed:string[]}) =>
+      hawalaService.saveDraft(bookingId,type,state.items,state.removed),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({queryKey:['hawala-preview',bookingId,type]})
+      toast.success('Saved to this wedding Hawala draft. No stock deducted yet.')
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  })
+  const addPendingToMain = () => {
+    if (!canAddToMain || saveDraftM.isPending) {
+      toast.error('Check ingredient name, quantity, price, stock and duplicates.')
+      return
+    }
+    const updated = [...additions, ...pendingAdditions]
+    saveDraftM.mutate({items:updated.map(({localId,...line})=>line),removed:removedKeys}, {
+      onSuccess: () => {setPendingAdditions([])}
+    })
+  }
+  const removeMainAddition = (rowId:number) => {
+    if (saveDraftM.isPending) return
+    const updated = additions.filter((r)=>r.localId!==rowId)
+    saveDraftM.mutate({items:updated.map(({localId,...line})=>line),removed:removedKeys})
+  }
+  const removeStandard = (key:string) => {
+    if (saveDraftM.isPending) return
+    const updated = [...removedKeys,key]
+    saveDraftM.mutate({items:additions.map(({localId,...line})=>line),removed:updated})
+  }
+  const restoreStandard = (key:string) => {
+    if (saveDraftM.isPending) return
+    saveDraftM.mutate({items:additions.map(({localId,...line})=>line),removed:removedKeys.filter(k=>k!==key)})
+  }
+
   // For a confirmed Hawala, show the saved historical total, not a new estimate.
   const totalCost = confirmed
     ? Number(confirmed.total_cost)
-    : lines.reduce(
+    : visibleLines.reduce(
         (total, line) => total + lineTotal(line),
         0
       ) + additionCost
 
   // UI safeguard only. Laravel must enforce these rules independently.
   const canConfirm =
+    !saveDraftM.isPending &&
     Boolean(booking) &&
     !confirmed &&
     !preview.isLoading &&
     !preview.isError &&
-    (lines.length > 0 || additions.length > 0) &&
+    (visibleLines.length > 0 || additions.length > 0) &&
     validNewRows(additions) && noDuplicateAdditions &&
     !hasShortage &&
     allPricesEntered &&
     adjustmentsValid &&
+    pendingAdditions.length === 0 &&
     !editingHawala
 
   // CONFIRM: POST /bookings/{bookingId}/hawalas/confirm
@@ -480,7 +541,7 @@ export function HawalaPage() {
       const priceList =
         type === 'godam'
           ? []
-          : lines.map((line) => ({
+          : visibleLines.map((line) => ({
               key: line.key,
               unitPrice: getPrice(line)!,
             }))
@@ -489,9 +550,9 @@ export function HawalaPage() {
         bookingId,
         type,
         priceList,
-        lines.filter((line) => editedQuantities[line.key] !== undefined && showQuantity(line) !== line.quantity)
+        visibleLines.filter((line) => editedQuantities[line.key] !== undefined && showQuantity(line) !== line.quantity)
           .map((line) => ({ key: line.key, quantity: showQuantity(line) })),
-        lines.filter((line) => !!replacements[line.key]).map((line) =>
+        visibleLines.filter((line) => !!replacements[line.key]).map((line) =>
           type === 'godam'
             ? { key: line.key, inventoryItemId: replacements[line.key] }
             : { key: line.key, name: replacements[line.key].trim(), unit: (freshReplacementUnits[line.key] ?? line.unit).trim() }
@@ -512,6 +573,7 @@ export function HawalaPage() {
       ])
 
       setAdditions([])
+      setPendingAdditions([])
       toast.success('Hawala confirmed successfully')
       setConfirmOpen(false)
     },
@@ -547,7 +609,7 @@ export function HawalaPage() {
 
   // After confirmation use snapshotted prices/quantities stored on the Hawala.
   const displayLines: HawalaLine[] =
-    confirmed?.lines ?? lines
+    confirmed?.lines ?? visibleLines
 
   // Print only the wedding's final requisition lines. Recipe formulas and
   // per-guest standards are deliberately excluded from the print document.
@@ -582,6 +644,7 @@ export function HawalaPage() {
           client={booking.clientName}
           hall={booking.hallName ?? ''}
           eventDate={date(booking.eventDate)}
+          shift={booking.shift}
           guests={booking.guestCount}
           menuName={menu?.name ?? ''}
           confirmed={Boolean(confirmed)}
@@ -735,7 +798,7 @@ export function HawalaPage() {
                           />
                         </Field>
 
-                        <Field label="Unit">
+                        {type !== 'extra_expenses' && <Field label="Unit">
                           <Select
                             value={line.unit}
                             onChange={(e) =>
@@ -749,7 +812,7 @@ export function HawalaPage() {
                             <option value="L">L</option>
                             <option value="pcs">pcs</option>
                           </Select>
-                        </Field>
+                        </Field>}
 
                         <div className="space-y-2">
                           <Field label="Formula type">
@@ -813,7 +876,7 @@ export function HawalaPage() {
                       onClick={() =>
                         setFormulaLines((previous) => [
                           ...previous,
-                          emptyRecipe(),
+                          {...emptyRecipe(), unit: type === 'extra_expenses' ? 'pcs' : 'kg'},
                         ])
                       }
                     >
@@ -850,7 +913,7 @@ export function HawalaPage() {
                         <thead>
                           <tr>
                             <th className="th">Item</th>
-                            <th className="th">Unit</th>
+                            {type !== 'extra_expenses' && <th className="th">Unit</th>}
                             <th className="th">Formula</th>
                             <th className="th">Default unit price</th>
                           </tr>
@@ -862,7 +925,7 @@ export function HawalaPage() {
                               className="border-t border-line"
                             >
                               <td className="td">{r.name}</td>
-                              <td className="td">{r.unit}</td>
+                              {type !== 'extra_expenses' && <td className="td">{r.unit}</td>}
                               <td className="td">
                                 {r.formulaType === 'per_wedding' ? `Fixed: ${r.fixedQuantity ?? 0}` : r.formulaType === 'guest_range' ? `${r.guestRanges?.length ?? 0} guest ranges` : `Per guest: ${num(r.perPerson,4)}`}
                               </td>
@@ -915,6 +978,24 @@ export function HawalaPage() {
                     </Button>
                   )}
 
+                  {/* Add directly to this booking's main Hawala, not to Extra Hawala. */}
+                  {!confirmed && (
+                    <Button
+                      variant="secondary"
+                      disabled={!booking || preview.isLoading || preview.isError}
+                      onClick={() => {
+                        addRow(false)
+                        window.requestAnimationFrame(() => {
+                          document.getElementById('standard-hawala-additions')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                        })
+                      }}
+                    >
+                      <Plus className="size-4" />
+                      New Ingredient / جنس جدید
+                    </Button>
+                  )}
+
                   {!confirmed && (
                     <Button
                       disabled={!canConfirm}
@@ -949,7 +1030,7 @@ export function HawalaPage() {
                 </div>
               ) : null}
 
-              {displayLines.length === 0 ? (
+              {displayLines.length === 0 && additions.length === 0 ? (
                 !preview.isLoading &&
                 !preview.isError && (
                   <EmptyState
@@ -958,19 +1039,21 @@ export function HawalaPage() {
                 )
               ) : (
                 <>
+                  {(displayLines.length > 0 || additions.length > 0) && (
                   <TableShell>
                     <thead>
                       <tr>
                         <th className="th">#</th>
                         <th className="th">Item</th>
                         <th className="th">Required</th>
-                        <th className="th">Unit</th>
+                        {type !== 'extra_expenses' && <th className="th">Unit</th>}
                         {type === 'godam' && (
                           <th className="th">Available</th>
                         )}
                         <th className="th">Unit price</th>
                         <th className="th">Total cost</th>
                         <th className="th">Status</th>
+                        {!confirmed && <th className="th">Remove</th>}
                       </tr>
                     </thead>
 
@@ -998,11 +1081,13 @@ export function HawalaPage() {
                                       onChange={(e) => {
                                           setReplacements((prev) => ({ ...prev, [line.key]: e.target.value }))
                                           // A substitute needs its own price; never carry over the old price.
-                                          setPrices((prev) => {
-                                            const next = { ...prev }
-                                            delete next[line.key]
-                                            return next
-                                          })
+                                          if (type !== 'godam') {
+                                            setPrices((prev) => {
+                                              const next = { ...prev }
+                                              delete next[line.key]
+                                              return next
+                                            })
+                                          }
                                         }}
                                     >
                                       <option value="">Keep original / اصلی</option>
@@ -1020,14 +1105,16 @@ export function HawalaPage() {
                                         onChange={(e) => {
                                           setReplacements((prev) => ({ ...prev, [line.key]: e.target.value }))
                                           // A substitute needs its own price; never carry over the old price.
-                                          setPrices((prev) => {
-                                            const next = { ...prev }
-                                            delete next[line.key]
-                                            return next
-                                          })
+                                          if (type !== 'godam') {
+                                            setPrices((prev) => {
+                                              const next = { ...prev }
+                                              delete next[line.key]
+                                              return next
+                                            })
+                                          }
                                         }}
                                       />
-                                      {replacements[line.key] && (
+                                      {replacements[line.key] && type !== 'extra_expenses' && (
                                         <Input
                                           placeholder="Replacement unit, e.g. kg"
                                           value={freshReplacementUnits[line.key] ?? line.unit}
@@ -1050,7 +1137,7 @@ export function HawalaPage() {
                                 <p className="text-xs text-muted">Standard: {num(line.quantity, 2)}</p>
                               )}
                             </td>
-                            <td className="td">{shownUnit(line)}</td>
+                            {type !== 'extra_expenses' && <td className="td">{shownUnit(line)}</td>}
 
                             {type === 'godam' && (
                               <td className="td">
@@ -1109,11 +1196,38 @@ export function HawalaPage() {
                                 </span>
                               )}
                             </td>
+                            {!confirmed && (
+                              <td className="td">
+                                <button type="button" title="Remove from this wedding only" disabled={saveDraftM.isPending}
+                                  className="rounded-lg p-2 text-red-600 hover:bg-red-50" onClick={() => removeStandard(line.key)}>
+                                  <Trash2 className="size-4"/>
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        )
+                      })}
+                      {!confirmed && additions.map((added, i) => {
+                        const item = resolveExtra(added)
+                        return (
+                          <tr key={`added-${added.localId}`} className="border-t border-blue-100 bg-blue-50/40">
+                            <td className="td">{displayLines.length + i + 1}</td>
+                            <td className="td font-medium">{item.name} <span className="text-xs text-muted">(Added)</span></td>
+                            <td className="td">{num(added.quantity,2)}</td>
+                            {type !== 'extra_expenses' && <td className="td">{item.unit}</td>}
+                            {type === 'godam' && <td className="td">{num(item.available ?? 0,2)}</td>}
+                            <td className="td">{money(item.unitPrice ?? 0)}</td>
+                            <td className="td font-semibold">{money(added.quantity*(item.unitPrice??0))}</td>
+                            <td className="td text-blue-700">Draft</td>
+                            <td className="td"><button type="button" title="Remove added ingredient" disabled={saveDraftM.isPending}
+                              onClick={() => removeMainAddition(added.localId)} className="rounded-lg p-2 text-red-600 hover:bg-red-50">
+                              <Trash2 className="size-4"/></button></td>
                           </tr>
                         )
                       })}
                     </tbody>
                   </TableShell>
+                  )}
 
                   <div className="mt-4 flex items-center justify-between rounded-lg bg-slate-50 p-4">
                     <span className="font-semibold">
@@ -1126,13 +1240,60 @@ export function HawalaPage() {
                 </>
               )}
 
+              {!confirmed && removedKeys.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-medium">Removed only for this wedding:</span>
+                  {removedKeys.map(key => <Button key={key} variant="secondary" disabled={saveDraftM.isPending}
+                    onClick={() => restoreStandard(key)}>Restore {lines.find(l=>l.key===key)?.name ?? key}</Button>)}
+                </div>
+              )}
               {!confirmed && (
-                <div className="mt-4 rounded-lg border border-line p-4 space-y-3">
-                  <h3 className="font-semibold">Add Ingredient to this Wedding Hawala / افزودن جنس</h3>
-                  <p className="text-xs text-muted">Changes only this wedding. Standard menu formulas are not changed.</p>
-                  {newIngredientEditor(additions,false)}
-                  {(!validNewRows(additions) || !noDuplicateAdditions) && <p className="text-sm text-red-600">Check added ingredient names, availability, quantities and prices.</p>}
-                  <div className="text-right font-semibold">Added cost: {money(additionCost)}</div>
+                <div id="standard-hawala-additions" className="mt-4 rounded-lg border border-line p-4 space-y-3">
+                  <h3 className="font-semibold">Add Ingredient to Main Hawala / افزودن جنس به حواله اصلی</h3>
+                  <p className="text-xs text-muted">
+                    Add items here for this wedding only, including Extra Expenses. The shared menu formula is never changed.
+                    Saved here as a booking-specific draft; Confirm Hawala will finalize the issue and deduct Godam stock.
+                  </p>
+                  {pendingAdditions.length > 0 && newIngredientEditor(pendingAdditions, false)}
+                  {pendingAdditions.length === 0 && (
+                    <Button variant="secondary" onClick={() => addRow(false)}>
+                      <Plus className="size-4"/> Add Ingredient
+                    </Button>
+                  )}
+                  {pendingAdditions.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <span className="text-xs text-muted">{pendingAdditions.length} new item(s) being entered</span>
+                      <Button disabled={!canAddToMain || saveDraftM.isPending} loading={saveDraftM.isPending} onClick={addPendingToMain}>
+                        <Plus className="size-4"/> Add to Main Hawala / افزودن به حواله
+                      </Button>
+                    </div>
+                  )}
+                  {pendingAdditions.length > 0 && !canAddToMain && (
+                    <p className="text-sm text-red-600">Complete each item and check duplicate names, valid amounts, prices, and stock.</p>
+                  )}
+                  {additions.length > 0 && (
+                    <div className="rounded-lg border border-line p-3 space-y-2">
+                      <h4 className="text-sm font-semibold">Added to Main Hawala — awaiting final confirmation</h4>
+                      {additions.map((row) => {
+                        const resolved = resolveExtra(row)
+                        return (
+                          <div key={row.localId} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-2 text-sm">
+                            <span>{resolved.name} — {num(row.quantity, 2)} {type === 'extra_expenses' ? '' : resolved.unit} × {money(resolved.unitPrice ?? 0)}</span>
+                            <div className="flex items-center gap-2">
+                              <strong>{money(row.quantity * (resolved.unitPrice ?? 0))}</strong>
+                              <Button variant="ghost" disabled={saveDraftM.isPending} onClick={() => removeMainAddition(row.localId)}>
+                                <Trash2 className="size-4"/>
+                              </Button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                      <p className="text-right font-semibold">Added items: {money(additionCost)}</p>
+                    </div>
+                  )}
+                  {type === 'extra_expenses' && lines.length === 0 && additions.length === 0 && pendingAdditions.length === 0 && (
+                    <p className="text-sm text-muted">No default expense formula is required. Add an expense above to start this wedding's main Extra Expenses Hawala.</p>
+                  )}
                 </div>
               )}
 
@@ -1146,7 +1307,7 @@ export function HawalaPage() {
               {!allPricesEntered &&
                 freshType &&
                 !confirmed &&
-                (lines.length > 0 || additions.length > 0) && (
+                (visibleLines.length > 0 || additions.length > 0) && (
                   <p className="mt-3 text-sm text-amber-700">
                     Enter the unit price for every item
                     before confirming.
@@ -1169,6 +1330,8 @@ export function HawalaPage() {
                 <Printer className="size-4"/> Print All Hawalas, Extra Issues & Profit
               </Button>
             </div>
+
+            <BookingExtraIncomePanel bookingId={bookingId} disabled={booking.status === 'cancelled' || booking.status === 'draft'} />
 
             {/* HAWALA HISTORY: confirmed records belong to the selected booking.
                 Their saved costs are used for the wedding's total Hawala cost. */}

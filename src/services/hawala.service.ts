@@ -44,6 +44,7 @@ export interface HawalaPreview {
   guestCount: number
   lines: HawalaLine[]
   confirmed: ConfirmedHawala | null
+  draft?: { additions: HawalaInputLine[]; removedKeys: string[] }
   warehouseOptions: { id: string; name: string; unit: string; available: number; unitPrice: number }[]
 }
 
@@ -56,7 +57,10 @@ export interface HawalaInputLine {
 }
 
 export interface BookingHawalaReport {
-  booking: {id:string;reference:string;clientName:string;eventDate:string;guestCount:number;actualGuestCount:number|null;revenue:number;received:number;remaining:number}
+  booking: {id:string;reference:string;clientName:string;eventDate:string;guestCount:number;actualGuestCount:number|null;revenue:number;salonTax:number;clientTotal?:number;photographyVendorShare?:number;decorationVendorShare?:number;received:number;remaining:number}
+  extraIncomes:{id:string;date:string;description:string;amount:number}[]
+  extraIncomeTotal:number
+  eventExtrasTotal?:number
   hawalas: ConfirmedHawala[]
   standardHawalaTotal:number
   extraHawalaTotal:number
@@ -121,6 +125,10 @@ export const hawalaService = {
     return data
   },
 
+  async saveDraft(bookingId:string, type:HawalaType, additions:HawalaInputLine[], removedKeys:string[]) {
+    const { data } = await api.put(`/bookings/${bookingId}/hawalas/${type}/draft`, {additions,removedKeys})
+    return data as {additions:HawalaInputLine[];removedKeys:string[]}
+  },
   async addExtra(bookingId:string, type:HawalaType, requestKey:string, lines:HawalaInputLine[]): Promise<ConfirmedHawala> {
     const { data } = await api.post(`/bookings/${bookingId}/hawalas/extra`, {type,requestKey,lines})
     return data

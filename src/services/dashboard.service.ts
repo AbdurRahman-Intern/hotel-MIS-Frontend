@@ -65,7 +65,7 @@ async function computeDashboardLocally(year: number): Promise<DashboardStatistic
     const paid = sum(salaries.filter((s) => s.status === 'paid' && s.month === key).map((s) => calcSalary(s).net - s.serviceCharge))
     // Stock BOUGHT this month: information only. Buying stock is not a cost until it is served at a booking.
     const stock = sum(movements.filter((m) => m.type === 'in' && m.date.startsWith(key)).map((m) => m.quantity * m.unitCost))
-    return { month: key, income: cash, expenses: spent, expenseBreakdown, salaries: paid, stock, bookingRevenue, extras, foodCost, serviceCharge, externalIncome: external, profit: bookingRevenue + extras - foodCost - serviceCharge + external - spent - paid, weddings: mb.length }
+    return { month: key, income: cash, expenses: spent, expenseBreakdown, salaries: paid, stock, bookingRevenue, extras, foodCost, serviceCharge, externalIncome: external, profit: bookingRevenue + extras - foodCost - serviceCharge + external - spent, weddings: mb.length }
   })
 
   const monthRow = monthly.find((m) => m.month === ym) ?? { income: 0, expenses: 0, expenseBreakdown: {}, salaries: 0, stock: 0, bookingRevenue: 0, extras: 0, foodCost: 0, serviceCharge: 0, externalIncome: 0, profit: 0, weddings: 0 }

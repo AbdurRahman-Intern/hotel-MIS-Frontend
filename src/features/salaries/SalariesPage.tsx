@@ -28,7 +28,7 @@ type Values = z.infer<typeof schema>
 
 export function SalariesPage() {
   const { t } = useTranslation(); const { money, num, date, month: fmtMonth } = useFormat(); const invalidate = useInvalidate()
-  const emps = useEmployees(); const sal = useSalaries(); const bk = useBookings()
+  const emps = useEmployees(); const sal = useSalaries(); const bookingsQ = useBookings()
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
   const [dept, setDept] = useState(''); const [st, setSt] = useState(''); const [search, setSearch] = useState('')
   const [del, setDel] = useState<SalaryPayment | null>(null)
@@ -43,9 +43,19 @@ export function SalariesPage() {
   })
   const p = usePagination(rows, 10, [month, dept, st, search].join('|'))
 
+  // Service charges collected on bookings for this event month, regardless of salary rows.
+  // Pending salary allocations also reserve part of the pool so it cannot be assigned twice.
+  const bookingServicePool = sum((bookingsQ.data ?? [])
+    .filter((b) => b.eventDate?.slice(0,7) === month && b.status !== 'cancelled')
+    .map((b) => Number(b.serviceCharge) || 0))
+  const allocatedService = sum(monthRows.map(s => Number(s.serviceCharge)||0))
+  const distributedService = sum(monthRows.filter(s => s.status === 'paid').map(s=>Number(s.serviceCharge)||0))
+  const remainingService = bookingServicePool - allocatedService
+  const availableForNew = Math.max(0, remainingService)
   const paid = monthRows.filter((s) => s.status === 'paid')
   const totals = {
     net: sum(monthRows.map((s) => calcSalary(s).net)), basic: sum(monthRows.map((s) => s.basicSalary)), sc: sum(monthRows.map((s) => s.serviceCharge)),
+    advance: sum(monthRows.map((s) => s.advanceDeduction)),
     ded: sum(monthRows.map((s) => calcSalary(s).deductions)), paidNet: sum(paid.map((s) => calcSalary(s).net)),
   }
   const pendingCount = Math.max(0, active.length - paid.length)
@@ -60,21 +70,21 @@ export function SalariesPage() {
   const safe = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)
   const calc = calcSalary({ basicSalary: safe(w.basicSalary), serviceCharge: safe(w.serviceCharge), advanceDeduction: safe(w.advanceDeduction), otherDeduction: safe(w.otherDeduction) })
   const picked = empOf(w.employeeId ?? '')
-  // Service charge is not typed: it is the sum of this employee's shares of the events COMPLETED in the month.
-  const autoSC = (id: string) => sum((bk.data ?? []).filter((b) => b.status === 'completed' && b.eventDate.slice(0, 7) === month).flatMap((b) => b.serviceShares ?? []).filter((x) => x.employeeId === id).map((x) => x.amount))
   const addM = useMutation({
     mutationFn: async (v: Values) => {
       if (monthRows.some((s) => s.employeeId === v.employeeId)) throw new AppError('validation', 'exists')
+      if (v.serviceCharge > availableForNew + 0.001) throw new AppError('validation', 'service_pool_exceeded')
+      if (v.serviceCharge > 0 && !empOf(v.employeeId)?.serviceChargeEligible) throw new AppError('validation', 'not_eligible')
       return salaryService.createPayment({ ...v, month, paidDate: new Date().toISOString().slice(0, 10), status: 'paid' })
     },
     onSuccess: async () => { await invalidate('salaries'); toast.success(t('salaries.saved')); reset() },
-    onError: (e) => { if (e instanceof AppError && e.message === 'exists') setError('employeeId', { message: 'validation.salaryExists' }); else toast.error(t('errors.generic')) },
+    onError: (e) => { if (e instanceof AppError && e.message === 'exists') setError('employeeId', { message: 'validation.salaryExists' }); else if (e instanceof AppError && e.message === 'service_pool_exceeded') toast.error('حق خدمت بیشتر از مانده قابل تقسیم است.'); else if (e instanceof AppError && e.message === 'not_eligible') toast.error('این کارمند مستحق حق خدمت نیست.'); else toast.error(t('errors.generic')) },
   })
 
   return (
     <>
       <PageHeader title={t('salaries.title')} subtitle={t('salaries.subtitle')} />
-      <QueryBoundary queries={[emps, sal]}>
+      <QueryBoundary queries={[emps, sal, bookingsQ]}>
         <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard icon={Wallet} tone="green" label={t('salaries.totalMonth')} value={money(totals.net)} hint={fmtMonth(month)} />
           <StatCard icon={Users} tone="blue" label={t('salaries.employeesPaid')} value={`${num(paid.length)} / ${num(active.length)}`} hint={t('salaries.ofEmployees', { pct: active.length ? Math.round((paid.length / active.length) * 100) : 0 })} />
@@ -95,10 +105,10 @@ export function SalariesPage() {
             </div>
             {rows.length === 0 ? <EmptyState title={t('salaries.empty')} description={t('salaries.emptyHint')} /> : <>
               <TableShell>
-                <thead><tr><th className="th">{t('salaries.employee')}</th><th className="th">{t('employees.position')}</th><th className="th">{t('salaries.basic')}</th><th className="th">{t('salaries.serviceCharge')}</th><th className="th">{t('salaries.deductions')}</th><th className="th">{t('salaries.net')}</th><th className="th">{t('salaries.paidDate')}</th><th className="th">{t('common.status')}</th><th className="th">{t('common.actions')}</th></tr></thead>
+                <thead><tr><th className="th">{t('salaries.employee')}</th><th className="th">{t('employees.position')}</th><th className="th">{t('salaries.basic')}</th><th className="th">{t('salaries.serviceCharge')}</th><th className="th">پیش‌پرداخت معاش</th><th className="th">{t('salaries.deductions')}</th><th className="th">{t('salaries.net')}</th><th className="th">{t('salaries.paidDate')}</th><th className="th">{t('common.status')}</th><th className="th">{t('common.actions')}</th></tr></thead>
                 <tbody>{p.slice.map((s) => {
                   const e = empOf(s.employeeId); const c = calcSalary(s)
-                  return <tr key={s.id} className="border-t border-line hover:bg-slate-50"><td className="td font-medium">{e?.fullName ?? '-'}</td><td className="td">{e ? t(`positions.${e.position}`, { defaultValue: e.position }) : '-'}</td><td className="td">{money(s.basicSalary)}</td><td className="td">{money(s.serviceCharge)}</td><td className="td">{money(c.deductions)}</td><td className="td font-semibold">{money(c.net)}</td><td className="td whitespace-nowrap">{date(s.paidDate)}</td><td className="td"><StatusBadge status={s.status} /></td>
+                  return <tr key={s.id} className="border-t border-line hover:bg-slate-50"><td className="td font-medium">{e?.fullName ?? '-'}</td><td className="td">{e ? t(`positions.${e.position}`, { defaultValue: e.position }) : '-'}</td><td className="td">{money(s.basicSalary)}</td><td className="td">{money(s.serviceCharge)}</td><td className="td">{money(s.advanceDeduction)}</td><td className="td">{money(c.deductions)}</td><td className="td font-semibold">{money(c.net)}</td><td className="td whitespace-nowrap">{date(s.paidDate)}</td><td className="td"><StatusBadge status={s.status} /></td>
                     <td className="td"><div className="flex items-center gap-1">{s.status === 'pending' && <Button variant="success" className="px-2 py-1 text-xs" loading={markPaid.isPending && markPaid.variables === s.id} onClick={() => markPaid.mutate(s.id)}><CheckCircle2 className="size-3.5" />{t('salaries.markPaid')}</Button>}<IconButton label={t('common.delete')} className="text-red-500" onClick={() => setDel(s)}><Trash2 className="size-4" /></IconButton></div></td></tr>
                 })}</tbody>
               </TableShell><Pagination p={p} /></>}
@@ -107,19 +117,20 @@ export function SalariesPage() {
           <SectionCard title={t('salaries.addPayment')} className="h-fit xl:sticky xl:top-20">
             <form onSubmit={handleSubmit((v) => addM.mutate(v))} noValidate className="space-y-3.5">
               <Field label={t('salaries.employee')} required error={errors.employeeId?.message}>
-                <Select {...register('employeeId', { onChange: (e) => { const emp = empOf(e.target.value); if (emp) { setValue('basicSalary', emp.salary); setValue('serviceCharge', autoSC(e.target.value)) } } })}><option value="">{t('common.select')}</option>{active.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
+                <Select {...register('employeeId', { onChange: (e) => { const emp = empOf(e.target.value); if (emp) { setValue('basicSalary', emp.salary); setValue('serviceCharge', 0) } } })}><option value="">{t('common.select')}</option>{active.map((e) => <option key={e.id} value={e.id}>{e.fullName}</option>)}</Select>
               </Field>
               <p className="rounded-lg bg-slate-50 p-2.5 text-xs text-muted">{picked ? `${t(`positions.${picked.position}`, { defaultValue: picked.position })} · ${picked.serviceChargeEligible ? t('status.eligible') : t('status.not_eligible')} · ${fmtMonth(month)}` : fmtMonth(month)}</p>
               <div className="grid grid-cols-2 gap-3">
                 <Field label={t('salaries.basic')} required error={errors.basicSalary?.message}><Input type="number" step="any" {...register('basicSalary', { valueAsNumber: true })} /></Field>
-                <Field label={t('salaries.serviceCharge')} hint={t('salaries.serviceAuto')} error={errors.serviceCharge?.message}><Input type="number" step="any" readOnly data-testid="salary-sc" {...register('serviceCharge', { valueAsNumber: true })} /></Field>
-                <Field label={t('salaries.advanceDeduction')} error={errors.advanceDeduction?.message}><Input type="number" step="any" {...register('advanceDeduction', { valueAsNumber: true })} /></Field>
+                <Field label={t('salaries.serviceCharge')} error={errors.serviceCharge?.message}><Input type="number" step="any" disabled={picked ? !picked.serviceChargeEligible : false} {...register('serviceCharge', { valueAsNumber: true })} /></Field>
+                <Field label="پیش‌پرداخت معاش / Advance taken" error={errors.advanceDeduction?.message}><Input type="number" step="any" {...register('advanceDeduction', { valueAsNumber: true })} /></Field>
                 <Field label={t('salaries.otherDeduction')} error={errors.otherDeduction?.message}><Input type="number" step="any" {...register('otherDeduction', { valueAsNumber: true })} /></Field>
               </div>
               <Field label={t('common.notes')}><Textarea rows={2} {...register('notes')} /></Field>
               <dl className="space-y-1 rounded-lg bg-brand-50 p-3 text-sm">
                 <div className="flex justify-between"><dt className="text-muted">{t('salaries.basic')}</dt><dd>{money(safe(w.basicSalary))}</dd></div>
                 <div className="flex justify-between"><dt className="text-muted">{t('salaries.serviceCharge')}</dt><dd>{money(safe(w.serviceCharge))}</dd></div>
+                <div className="flex justify-between"><dt className="text-muted">پیش‌پرداخت معاش</dt><dd>{money(safe(w.advanceDeduction))}</dd></div>
                 <div className="flex justify-between"><dt className="text-muted">{t('salaries.deductions')}</dt><dd>{money(calc.deductions)}</dd></div>
                 <div className="flex justify-between border-t border-brand-100 pt-1 font-bold"><dt>{t('salaries.netPayment')}</dt><dd>{money(calc.net)}</dd></div>
               </dl>
@@ -128,6 +139,17 @@ export function SalariesPage() {
           </SectionCard>
         </div>
 
+        <Card className="mt-5 p-4">
+          <h3 className="mb-3 text-base font-semibold">خلاصه حق خدمت ریزرفیشن‌ها — {fmtMonth(month)}</h3>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-muted">مجموع حق خدمت از ریزرفیشن‌ها</p><p className="font-bold">{money(bookingServicePool)}</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-muted">حق خدمت تخصیص‌یافته به کارمندان</p><p className="font-bold">{money(allocatedService)}</p></div>
+            <div className="rounded-lg bg-slate-50 p-3"><p className="text-xs text-muted">حق خدمت پرداخت‌شده</p><p className="font-bold">{money(distributedService)}</p></div>
+            <div className="rounded-lg bg-brand-50 p-3"><p className="text-xs text-muted">باقی‌مانده قابل تقسیم</p><p className="font-bold">{money(remainingService)}</p></div>
+          </div>
+          <p className="mt-3 text-xs text-muted">حق خدمت از ریزرفیشن‌های تاریخ محفل در این ماه جمع می‌شود. در هنگام ثبت معاش، حق خدمت کارمند به معاش افزوده و از مانده قابل تقسیم کسر می‌گردد. پیش‌پرداخت از معاش خالص کسر می‌شود.</p>
+          <p className="mt-2 text-sm font-medium">مجموع پیش‌پرداخت‌های ماه: {money(totals.advance)}</p>
+        </Card>
         <div className="mt-5 grid gap-5 lg:grid-cols-[1fr_22rem]">
           <SectionCard title={t('salaries.monthlySummary', { month: fmtMonth(month) })}>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

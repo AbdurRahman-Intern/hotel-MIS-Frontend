@@ -88,7 +88,7 @@ async function buildLocally(year: number, month: number | null): Promise<ProfitL
   const externalTotal = round2(sum(externalIncome.map((r) => r.amount)))
   const expensesTotal = round2(sum(expensesByCategory.map((r) => r.amount)))
   const salaryTotal = round2(sum(salaryRows.map((r) => r.amount)))
-  const officeExpenses = round2(expensesTotal + salaryTotal)
+  const officeExpenses = round2(expensesTotal) // Salary is already part of wedding Extra Expenses.
   const stockTotal = round2(sum(stockPurchases.map((r) => r.amount))) // information only, NOT a cost
   const profit = round2(eventsProfit - officeExpenses + externalTotal)
   // Partners: each active partner gets (or carries) his % of the net result

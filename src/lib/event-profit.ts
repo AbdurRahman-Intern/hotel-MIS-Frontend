@@ -65,16 +65,18 @@ export function serviceShares(b: Booking, ctx: Pick<EventProfitContext, 'employe
 
 export function eventProfit(b: Booking, ctx: EventProfitContext): EventProfit {
   const clientTotal = calcBookingTotals(b).estimatedTotal
-  const vendor = vendorShare(b.photographyPrice, ctx.vendorPercent)
+  const flowerVendor = round2(b.decorationPrice * 0.50)
+  const vendor = round2(vendorShare(b.photographyPrice, ctx.vendorPercent) + flowerVendor)
   const revenue = round2(clientTotal - vendor)
   const extras = (b.extras ?? []).map((x) => ({ label: x.label, amount: round2(x.amount) }))
   const extrasTotal = round2(sum(extras.map((x) => x.amount)))
   const food = bookingFoodCost(b, ctx.menus, ctx.items, ctx.movements)
   const sc = serviceShares(b, ctx)
   const serviceCharge = round2(sum(sc.shares.map((s) => s.amount)))
-  const expenses = round2(food.cost + serviceCharge)
+  // Service/salary already recorded as wedding Extra Expenses Hawala.
+  const expenses = round2(food.cost)
   return {
-    clientTotal: round2(clientTotal), vendorShare: vendor, vendorName: b.vendorName ?? null, revenue, extras, extrasTotal,
+    clientTotal: round2(clientTotal), vendorShare: vendor, decorationShare: flowerVendor, vendorName: b.vendorName ?? null, revenue, extras, extrasTotal,
     foodCost: food.cost, foodIssued: food.issued, foodItems: foodItems(b, ctx),
     serviceCharge, serviceShares: sc.shares, serviceFinal: sc.final,
     expenses, profit: round2(revenue + extrasTotal - expenses),

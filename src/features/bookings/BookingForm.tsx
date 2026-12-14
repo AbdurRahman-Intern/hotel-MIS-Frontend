@@ -14,7 +14,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { useAuth } from '@/stores/auth.store'
 import { ShamsiDate } from '@/components/ShamsiDate'
 import { buildRequisition, calcBookingTotals, localToday, menuCost, round2, sum } from '@/lib/domain'
-import { DEFAULT_SERVICE_PERCENT, DEFAULT_VENDOR_PERCENT, defaultExtras, vendorShare as vendorPart } from '@/lib/event-profit'
+import { DEFAULT_VENDOR_PERCENT, defaultExtras, vendorShare as vendorPart } from '@/lib/event-profit'
 import { useOwnHotel } from '@/hooks/useOwnHotel'
 import { Button, DirIcon, ErrorState, Field, Input, PageHeader, QueryBoundary, SectionCard, Select, Textarea, Card } from '@/components/ui'
 import { MenuFormModal } from '@/features/menus/MenuFormModal'
@@ -31,7 +31,7 @@ const schema = z.object({
   actualGuestCount: z.number().int('validation.integer').min(0, 'validation.nonNegative').nullable(),
   hallName: z.string().min(1, 'validation.required'),
   menuId: z.string().min(1, 'validation.required'),
-  foodPricePerPerson: num(), photographyPrice: num(), decorationPrice: num(), serviceCharge: num(), otherCharges: num(), discount: num(), advancePaid: num(),
+  foodPricePerPerson: num(), photographyPrice: num(), decorationPrice: num(), serviceCharge: num(), otherCharges: num(), salonTax: num(), discount: num(), advancePaid: num(),
   notes: z.string().max(500, 'validation.maxNotes'),
   status: z.enum(['draft', 'pending', 'confirmed', 'completed', 'cancelled']),
 }).refine(
@@ -74,7 +74,7 @@ export function BookingForm() {
 
   const { register, handleSubmit, control, setValue, setError, reset, formState: { errors } } = useForm<Values>({
     resolver: zodResolver(schema),
-    defaultValues: { clientName: '', clientPhone: '', eventType: 'Wedding', eventDate: '', shift: 'Day', guestCount: 100,   actualGuestCount: null, hallName: '', menuId: '', foodPricePerPerson: 0, photographyPrice: 0, decorationPrice: 0, serviceCharge: 0, otherCharges: 0, discount: 0, advancePaid: 0, notes: '', status: 'confirmed' },
+    defaultValues: { clientName: '', clientPhone: '', eventType: 'Wedding', eventDate: '', shift: 'Day', guestCount: 100,   actualGuestCount: null, hallName: '', menuId: '', foodPricePerPerson: 0, photographyPrice: 0, decorationPrice: 0, serviceCharge: 0, otherCharges: 0, salonTax: 0, discount: 0, advancePaid: 0, notes: '', status: 'confirmed' },
   })
   // Percentage selection is a UI convenience. The existing API saves
   // the calculated amount in `serviceCharge` (no schema change required).
@@ -133,18 +133,18 @@ export function BookingForm() {
     })
   }
 
-  const totals = calcBookingTotals({ guestCount: billingGuests, foodPricePerPerson: safe(w.foodPricePerPerson), photographyPrice: safe(w.photographyPrice), decorationPrice: safe(w.decorationPrice), serviceCharge: safe(w.serviceCharge), otherCharges: safe(w.otherCharges), discount: safe(w.discount), advancePaid: safe(w.advancePaid), payments: existing.data?.payments })
+  const totals = calcBookingTotals({ guestCount: billingGuests, foodPricePerPerson: safe(w.foodPricePerPerson), photographyPrice: safe(w.photographyPrice), decorationPrice: safe(w.decorationPrice), serviceCharge: safe(w.serviceCharge), otherCharges: safe(w.otherCharges), salonTax: safe(w.salonTax), discount: safe(w.discount), advancePaid: safe(w.advancePaid), payments: existing.data?.payments })
   const menu = menus.data?.find((m) => m.id === w.menuId)
   const stockItems = useItems()
   // Food cost at today's stock prices = guests x (recipe cost per person). Profit = what the client pays - that cost.
   const stockCost = menu ? safe(w.guestCount) * menuCost(menu.ingredients, stockItems.data ?? []) : 0
   // Profit of this event, estimated while typing (same rules as the report): revenue without the vendor's share + extras - food - service charge to staff.
   const vendorPct = hotel.data?.vendorSharePercent ?? DEFAULT_VENDOR_PERCENT
-  const servicePct = hotel.data?.serviceChargePercent ?? DEFAULT_SERVICE_PERCENT
   const vendorMoney = vendorPart(safe(w.photographyPrice), vendorPct)
+  const flowerVendorMoney = round2(safe(w.decorationPrice) * 0.50)
   const extrasTotal = round2(sum(extras.map((x) => (Number.isFinite(x.amount) ? x.amount : 0))))
-  const staffShare = round2((safe(w.serviceCharge) * servicePct) / 100)
-  const estProfit = round2(totals.estimatedTotal - vendorMoney + extrasTotal - stockCost - staffShare)
+  const estProfit = round2(totals.estimatedTotal - vendorMoney - flowerVendorMoney + extrasTotal - stockCost)
+  // Salaries/service distributions are already represented in Extra Expenses Hawala.
   // The exact items that will be taken from stock for this menu and guest count.
   const reqLines = menu ? buildRequisition(menu, safe(w.guestCount), stockItems.data ?? []) : []
   // Menu dialog opened from this form: a brand-new menu, or a copy customised for this customer.
@@ -342,6 +342,10 @@ export function BookingForm() {
                     <p className="text-xs text-muted">{t('bookings.vendorSplit', { vendor: money(vendorMoney), hotel: money(safe(w.photographyPrice) - vendorMoney), pct: vendorPct })}</p>
                   </div>)}
                 {field('decorationPrice', t('bookings.decoration'), false, { number: true })}
+                <p className="text-xs text-muted sm:col-span-2">گل‌سازی: ۵۰٪ برای هوتل و ۵۰٪ برای گل‌ساز؛ مشتری مبلغ کامل را می‌پردازد.</p>
+                <Field label="مالیه سالون / Salon Tax" required={false} error={errors.salonTax?.message}>
+                  <Input type="number" min="0" step="0.01" {...register('salonTax', { setValueAs: (v: string) => v === '' ? 0 : Number(v) })} />
+                </Field>
                 <Field
                   label={t('bookings.serviceCharge')}
                   required={false}
@@ -404,6 +408,7 @@ export function BookingForm() {
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.foodCost')} <span className="text-xs">({billingGuests} × {money(safe(w.foodPricePerPerson))})</span></dt><dd className="font-medium">{money(totals.foodTotal)}</dd></div>
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.photography')}</dt><dd>{money(safe(w.photographyPrice))}</dd></div>
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.decoration')}</dt><dd>{money(safe(w.decorationPrice))}</dd></div>
+                  {safe(w.salonTax) > 0 && <div className="flex justify-between"><dt className="text-muted">مالیه سالون</dt><dd>{money(safe(w.salonTax))}</dd></div>}
                   <div className="flex justify-between"><dt className="text-muted">{t('bookings.serviceCharge')}</dt><dd>{money(safe(w.serviceCharge))}</dd></div>
                   {safe(w.otherCharges) > 0 && <div className="flex justify-between"><dt className="text-muted">{t('bookings.otherCharges')}</dt><dd>{money(safe(w.otherCharges))}</dd></div>}
                   <div className="flex justify-between border-t border-line pt-2"><dt className="text-muted">{t('bookings.subtotal')}</dt><dd className="font-medium">{money(totals.subtotal)}</dd></div>
@@ -423,10 +428,11 @@ export function BookingForm() {
                   </div>)}
                 {menu && (
                   <dl className="mt-3 space-y-1 border-t border-line pt-3 text-sm">
+                    {flowerVendorMoney > 0 && <div className="flex justify-between"><dt className="text-muted">سهم گل‌ساز (۵۰٪)</dt><dd>- {money(flowerVendorMoney)}</dd></div>}
                     {vendorMoney > 0 && <div className="flex justify-between"><dt className="text-muted">{t('profit.vendorShare')}</dt><dd>- {money(vendorMoney)}</dd></div>}
                     {extrasTotal > 0 && <div className="flex justify-between"><dt className="text-muted">{t('profit.extras')}</dt><dd>+ {money(extrasTotal)}</dd></div>}
                     <div className="flex justify-between"><dt className="text-muted">{t('bookings.stockCost')}</dt><dd>- {money(stockCost)}</dd></div>
-                    {staffShare > 0 && <div className="flex justify-between"><dt className="text-muted">{t('profit.serviceToStaff')}</dt><dd>- {money(staffShare)}</dd></div>}
+                    
                     <div className={`flex justify-between font-semibold ${estProfit < 0 ? 'text-red-600' : 'text-emerald-600'}`}><dt>{estProfit < 0 ? t('bookings.estLoss') : t('bookings.estProfit')}</dt><dd>{money(Math.abs(estProfit))}</dd></div>
                   </dl>)}
                 <div className="mt-3 flex items-center justify-between rounded-lg bg-brand-50 px-3 py-3"><span className="text-sm font-semibold">{t('bookings.remaining')}</span><span className="text-xl font-bold text-brand-700">{money(totals.remaining)}</span></div>

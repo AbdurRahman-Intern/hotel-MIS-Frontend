@@ -27,7 +27,6 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
   const [amount, setAmount] = useState('')
   const [cancelOpen, setCancelOpen] = useState(false)
   // Actual attendance affects billing; Hawala always uses booked guestCount.
-  const billingGuests = b.actualGuestCount ?? b.guestCount
   const totals = calcBookingTotals(b)
   // Use the server's report so this booking profit agrees with Dashboard/Profit & Loss.
   const [eventYear, eventMonth] = b.eventDate.split('-').map(Number)
@@ -81,7 +80,7 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
         <Row k={t('bookings.eventType')} v={t(`eventTypes.${b.eventType}`)} />
         <Row k={t('bookings.guests')} v={num(b.guestCount)} />
         <Row k="تعداد واقعی مهمانان" v={b.actualGuestCount == null ? 'ثبت نشده' : num(b.actualGuestCount)} />
-        <Row k="تعداد مهمانان برای حساب" v={num(billingGuests)} />
+
         <Row k={t('bookings.hall')} v={b.hallName} />
       </div>
       <div className="rounded-lg border border-line p-3">
@@ -90,6 +89,7 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
         <Row k={t('bookings.foodPrice')} v={money(b.foodPricePerPerson)} />
         <Row k={t('bookings.photography')} v={money(b.photographyPrice)} />
         <Row k={t('bookings.decoration')} v={money(b.decorationPrice)} />
+        {(b.salonTax ?? 0) > 0 && <Row k="مالیه سالون" v={money(b.salonTax ?? 0)} />}
         <Row k={t('bookings.serviceCharge')} v={money(b.serviceCharge)} />
         {b.otherCharges > 0 && <Row k={t('bookings.otherCharges')} v={money(b.otherCharges)} />}
         {b.discount > 0 && <Row k={t('bookings.discount')} v={`- ${money(b.discount)}`} />}
@@ -113,6 +113,7 @@ export function BookingDetailPanel({ booking: b, onChanged }: { booking: Booking
           <p className="mb-1 text-sm font-semibold">{t('profit.eventTitle')}</p>
           <Row k={t('profit.clientPays')} v={money(weddingProfit.bookedTotal)} />
           {weddingProfit.vendorShare > 0 && <Row k={`− ${t('profit.vendorShare')}${weddingProfit.vendorName ? ` (${weddingProfit.vendorName})` : ''}`} v={money(weddingProfit.vendorShare)} />}
+          {(weddingProfit.decorationShare ?? 0) > 0 && <Row k="− سهم گل‌ساز (۵۰٪)" v={money(weddingProfit.decorationShare ?? 0)} />}
           <Row k={t('profit.eventRevenue')} v={money(weddingProfit.revenue)} strong />
           {weddingProfit.extras.filter((x) => x.amount > 0).map((x) => <Row key={x.label} k={`+ ${x.label}`} v={money(x.amount)} />)}
           <Row k={`− ${t('profit.foodServed')}${weddingProfit.foodIssued ? '' : ' *'}`} v={money(weddingProfit.foodCost)} />

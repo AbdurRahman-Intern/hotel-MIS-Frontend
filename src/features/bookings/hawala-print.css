@@ -6,7 +6,7 @@
 @page { size: A4 portrait; margin: 12mm 13mm; }
 
 @media print {
-  body > *:not(.hawala-print-portal) { display: none !important; }
+  body:has(> .hawala-print-portal) > *:not(.hawala-print-portal) { display: none !important; }
   body > .hawala-print-portal {
     display: block !important;
     position: static !important;
@@ -14,6 +14,7 @@
     width: auto !important;
   }
   html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  .hawala-print-document header { display: block !important; }
   .hawala-print-document {
     font-family: Tahoma, Arial, sans-serif;
     font-size: 10pt;

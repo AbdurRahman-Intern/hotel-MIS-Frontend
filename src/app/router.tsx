@@ -1,3 +1,4 @@
+import { ProfitDariPrintPage } from '@/features/reports/ProfitDariPrintPage'
 import { createBrowserRouter, Navigate } from "react-router-dom";
 import {
   HotelHome,
@@ -153,6 +154,7 @@ export const router = createBrowserRouter(
                 { path: "expenses/new", element: <ExpenseForm /> },
                 { path: "expenses/:id/edit", element: <ExpenseForm /> },
                 { path: "profit-loss", element: <ProfitLossPage /> },
+                { path: "profit-loss/print", element: <ProfitDariPrintPage /> },
                 { path: "reports", element: <ReportsPage /> },
                 { path: "website", element: <WebsitePage /> },
                 { path: "settings", element: <HotelSettingsPage /> },

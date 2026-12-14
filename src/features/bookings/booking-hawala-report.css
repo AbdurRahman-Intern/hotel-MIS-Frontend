@@ -1,48 +1,37 @@
-/* Wedding-wide report styles. These print rules are scoped to this page.
-   Do not use global `body * { visibility: hidden }` because the individual
-   HawalaPrintSheet is portalled to <body> on the Hawala page. */
-.wedding-hawala-report table {
-  border-collapse: collapse;
-  width: 100%;
-}
-.wedding-hawala-report th,
-.wedding-hawala-report td {
-  border: 1px solid #cbd5e1;
-  padding: 6px;
-  text-align: left;
-}
-.wedding-hawala-report th { background: #f1f5f9; }
-.wedding-hawala-report small { color: #64748b; }
-
+/* Scoped printable Dari A4 wedding document. No global interference with individual Hawala sheets. */
+.wedding-hawala-report { font-family: Tahoma, 'Segoe UI', Arial, sans-serif; line-height: 1.65; }
+.wedding-hawala-report .report-heading { text-align:center; border-bottom:3px solid #183b5d; padding: 12px 0 22px; margin-bottom:18px; }
+.wedding-hawala-report .report-eyebrow {color:#64748b;font-size:12px;letter-spacing:.3px}
+.wedding-hawala-report .report-heading h1 {font-size:25px;font-weight:800;color:#143654;margin:6px 0}
+.wedding-hawala-report .report-heading p:last-child {color:#475569;font-size:13px}
+.wedding-hawala-report .report-meta { display:grid; grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #d5dee8;border-radius:6px;margin-bottom:24px;overflow:hidden }
+.wedding-hawala-report .report-meta>div { padding:9px 12px;border-bottom:1px solid #e2e8f0;border-left:1px solid #e2e8f0;min-width:0 }
+.wedding-hawala-report .report-meta small {display:block;color:#64748b;font-size:10px}
+.wedding-hawala-report .report-meta strong {display:block;font-size:13px;overflow-wrap:anywhere}
+.wedding-hawala-report .report-section-title {font-size:16px;font-weight:800;color:#173c5c;border-bottom:2px solid #cbd5e1;padding-bottom:8px;margin:18px 0 10px}
+.wedding-hawala-report .report-hawala {margin-bottom:20px}
+.wedding-hawala-report .report-hawala-head {display:flex;justify-content:space-between;background:#e8eef5;color:#193d5e;padding:8px 11px;font-size:12px}
+.wedding-hawala-report table {width:100%;border-collapse:collapse;font-size:12px;table-layout:auto}
+.wedding-hawala-report th,.wedding-hawala-report td {border:1px solid #cbd5e1;padding:7px 9px;text-align:right;overflow-wrap:anywhere}
+.wedding-hawala-report th {background:#f1f5f9;font-weight:700}
+.wedding-hawala-report .report-total,.wedding-hawala-report .report-profit {background:#e8eef5;font-weight:800}
+.wedding-hawala-report .report-profit {color:#143654;font-size:14px}
+.wedding-hawala-report .report-note {font-size:11px;color:#64748b;margin-top:12px}
+.wedding-hawala-report .report-empty {text-align:center;padding:24px;color:#64748b}
+.wedding-hawala-report .report-signatures {display:grid;grid-template-columns:repeat(3,1fr);gap:30px;text-align:center;margin:72px 0 20px;font-size:12px}
+.wedding-hawala-report .report-signatures>div {border-top:1px solid #64748b;padding-top:8px}
+.wedding-hawala-report .report-bottom {border-top:1px solid #e2e8f0;text-align:center;color:#94a3b8;font-size:10px;padding-top:8px}
+@page {size:A4 portrait;margin:13mm}
 @media print {
-  /* Only hide the app shell when the wedding report itself is displayed. */
-  body:has(.wedding-hawala-report) {
-    background: white !important;
-  }
-  body:has(.wedding-hawala-report) * {
-    visibility: hidden !important;
-  }
+  body:has(.wedding-hawala-report) {background:#fff!important}
+  body:has(.wedding-hawala-report) * {visibility:hidden!important}
   body:has(.wedding-hawala-report) .wedding-hawala-report,
-  body:has(.wedding-hawala-report) .wedding-hawala-report * {
-    visibility: visible !important;
-  }
-  body:has(.wedding-hawala-report) .wedding-hawala-report {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    margin: 0 !important;
-    padding: 0 !important;
-    box-shadow: none !important;
-  }
-  body:has(.wedding-hawala-report) .wedding-hawala-report .no-print {
-    display: none !important;
-  }
-  .wedding-hawala-report .avoid-break {
-    break-inside: avoid-page;
-  }
-  .wedding-hawala-report th {
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
+  body:has(.wedding-hawala-report) .wedding-hawala-report * {visibility:visible!important}
+  body:has(.wedding-hawala-report) .wedding-hawala-report {position:absolute;top:0;right:0;width:100%;max-width:none!important;margin:0!important;padding:0!important;box-shadow:none!important}
+  .wedding-hawala-report .report-heading { display:block!important; }
+  .wedding-hawala-report .no-print {display:none!important}
+  .wedding-hawala-report .avoid-break {break-inside:avoid-page;page-break-inside:avoid}
+  .wedding-hawala-report thead {display:table-header-group}
+  .wedding-hawala-report tr {break-inside:avoid-page}
+  .wedding-hawala-report th,.wedding-hawala-report .report-hawala-head,.wedding-hawala-report .report-profit {-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }

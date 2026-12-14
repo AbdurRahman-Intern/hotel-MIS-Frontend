@@ -103,6 +103,7 @@ export interface Booking extends TenantOwned {
   decorationPrice: number
   serviceCharge: number
   otherCharges: number
+  salonTax?: number
   discount: number
   advancePaid: number
   /** Additional payments recorded after the advance. */
@@ -342,6 +343,8 @@ export interface EventProfit {
   /** Photography/videography money that belongs to the vendor (50/50 by default). */
   vendorShare: number
   vendorName?: string | null
+  decorationShare?: number
+  extraIncome?: number
   /** Total event revenue = clientTotal - vendorShare. */
   revenue: number
   extras: { label: string; amount: number }[]
@@ -369,6 +372,7 @@ export interface ProfitLossReport {
     /** What the clients pay (before the vendor's share). */
     bookingRevenue: number
     vendorShare: number
+    decorationShare?: number
     /** Total event revenue = clients pay - vendor share. */
     eventRevenue: number
     /** Extra exchanges (hall rent, other charges). */
@@ -409,6 +413,9 @@ export interface ProfitLossReport {
     guests: number
     bookedTotal: number
     vendorShare: number
+    decorationShare?: number
+    salonTax?: number
+    extraIncome?: number
     vendorName?: string | null
     revenue: number
     extras: { label: string; amount: number }[]
