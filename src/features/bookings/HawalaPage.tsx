@@ -1105,13 +1105,13 @@ export function HawalaPage() {
                                         onChange={(e) => {
                                           setReplacements((prev) => ({ ...prev, [line.key]: e.target.value }))
                                           // A substitute needs its own price; never carry over the old price.
-                                          if (type !== 'godam') {
+                                         
                                             setPrices((prev) => {
                                               const next = { ...prev }
                                               delete next[line.key]
                                               return next
                                             })
-                                          }
+                                          
                                         }}
                                       />
                                       {replacements[line.key] && type !== 'extra_expenses' && (
