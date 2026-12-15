@@ -77,3 +77,7 @@
   .hawala-print-bottom { direction: ltr; border-top: 1px solid #d5dee8; margin-top: 28px; padding-top: 6px; color: #778799; font-size: 7pt; letter-spacing: .5px; text-align: center; }
   .hawala-print-bottom span { margin: 0 5px; }
 }
+
+.hawala-print-description {margin:12px 0;padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;break-inside:avoid;}
+.hawala-print-description h2 {font-size:12px;font-weight:700;margin-bottom:5px;}
+.hawala-print-description p {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;}

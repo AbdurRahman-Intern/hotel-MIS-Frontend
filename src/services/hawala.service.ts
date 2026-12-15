@@ -32,6 +32,7 @@ export interface ConfirmedHawala {
   id: string
   booking_id: string
   type: HawalaType
+  description?: string | null
   status?: string
   kind?: 'standard' | 'extra'
   lines: HawalaLine[]
@@ -44,7 +45,7 @@ export interface HawalaPreview {
   guestCount: number
   lines: HawalaLine[]
   confirmed: ConfirmedHawala | null
-  draft?: { additions: HawalaInputLine[]; removedKeys: string[] }
+  draft?: { additions: HawalaInputLine[]; removedKeys: string[]; description?: string | null }
   warehouseOptions: { id: string; name: string; unit: string; available: number; unitPrice: number }[]
 }
 
@@ -116,21 +117,22 @@ export const hawalaService = {
     prices: { key: string; unitPrice: number }[] = [],
     quantities: { key: string; quantity: number }[] = [],
     replacements: { key: string; inventoryItemId?: string; name?: string; unit?: string }[] = [],
-    additions: HawalaInputLine[] = []
+    additions: HawalaInputLine[] = [],
+    description: string = ''
   ): Promise<ConfirmedHawala> {
     const { data } = await api.post(
       `/bookings/${bookingId}/hawalas/confirm`,
-      { type, prices, quantities, replacements, additions }
+      { type, prices, quantities, replacements, additions, description }
     )
     return data
   },
 
-  async saveDraft(bookingId:string, type:HawalaType, additions:HawalaInputLine[], removedKeys:string[]) {
-    const { data } = await api.put(`/bookings/${bookingId}/hawalas/${type}/draft`, {additions,removedKeys})
-    return data as {additions:HawalaInputLine[];removedKeys:string[]}
+  async saveDraft(bookingId:string, type:HawalaType, additions:HawalaInputLine[], removedKeys:string[], description:string = '') {
+    const { data } = await api.put(`/bookings/${bookingId}/hawalas/${type}/draft`, {additions,removedKeys,description})
+    return data as {additions:HawalaInputLine[];removedKeys:string[];description:string}
   },
-  async addExtra(bookingId:string, type:HawalaType, requestKey:string, lines:HawalaInputLine[]): Promise<ConfirmedHawala> {
-    const { data } = await api.post(`/bookings/${bookingId}/hawalas/extra`, {type,requestKey,lines})
+  async addExtra(bookingId:string, type:HawalaType, requestKey:string, lines:HawalaInputLine[], description:string = ''): Promise<ConfirmedHawala> {
+    const { data } = await api.post(`/bookings/${bookingId}/hawalas/extra`, {type,requestKey,lines,description})
     return data
   },
   async report(bookingId:string):Promise<BookingHawalaReport> {

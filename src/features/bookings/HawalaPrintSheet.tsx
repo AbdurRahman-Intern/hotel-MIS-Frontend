@@ -13,6 +13,7 @@ export interface HawalaPrintLine {
 
 interface Props {
   type: HawalaType
+  description?: string | null
   reference: string
   client: string
   hall: string
@@ -92,6 +93,13 @@ export function HawalaPrintSheet(props: Props) {
           <div><small>تاریخ تأیید / Confirmed On</small><strong dir="ltr">{issuedDate}</strong></div>
           <div><small>تاریخ چاپ / Printed On</small><strong dir="ltr">{printedDate}</strong></div>
         </section>
+
+        {props.description?.trim() && (
+          <section className="hawala-print-description">
+            <h2>شرح حواله / Description</h2>
+            <p>{props.description}</p>
+          </section>
+        )}
 
         <section className="hawala-print-items" aria-label="Issued ingredients">
           <h2>فهرست اجناس / Item List</h2>

@@ -43,6 +43,7 @@ export function BookingHawalaReportPage() {
       {r.hawalas.map((h, i) => (
         <section key={h.id} className="report-hawala avoid-break">
           <div className="report-hawala-head"><strong>{i + 1}. حواله {labels[h.type] ?? h.type} — {h.kind === 'extra' ? 'اضافی' : 'اصلی'}</strong><span dir="ltr">{h.confirmed_at?.slice(0, 10) ?? '—'}</span></div>
+          {h.description && <p className="report-hawala-description"><strong>شرح حواله:</strong> {h.description}</p>}
           <table><thead><tr><th>شماره</th><th>نام جنس / شرح مصرف</th><th>مقدار</th>{h.type !== 'extra_expenses' && <th>واحد</th>}<th>{h.type === 'extra_expenses' ? 'قیمت' : 'قیمت فی واحد'}</th><th>مبلغ مجموعی</th></tr></thead><tbody>
             {h.lines.map((l, j) => (<tr key={j}>
               <td>{j + 1}</td><td>{l.name}{l.originalName && l.originalName !== l.name ? <small className="block text-slate-500">بدل از: {l.originalName}</small> : null}</td>

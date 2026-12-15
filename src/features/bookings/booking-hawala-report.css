@@ -35,3 +35,5 @@
   .wedding-hawala-report tr {break-inside:avoid-page}
   .wedding-hawala-report th,.wedding-hawala-report .report-hawala-head,.wedding-hawala-report .report-profit {-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
+
+.report-hawala-description {margin:8px 0;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;break-inside:avoid;}

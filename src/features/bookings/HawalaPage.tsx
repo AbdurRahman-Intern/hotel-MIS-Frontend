@@ -113,6 +113,8 @@ export function HawalaPage() {
 
   // Active Hawala category. Changing it triggers a different preview request.
   const [type, setType] = useState<HawalaType>('meat')
+  const [hawalaDescription, setHawalaDescription] = useState('')
+  const [extraDescription, setExtraDescription] = useState('')
   // User-entered unit prices for meat/vegetables, indexed by recipe-line key.
   // Strings preserve blank input (which means 'price not entered yet').
   const [prices, setPrices] = useState<Record<string, string>>({})
@@ -196,6 +198,8 @@ export function HawalaPage() {
     setRemovedKeys([])
     setPendingAdditions([])
     setExtraLines([])
+    setHawalaDescription('')
+    setExtraDescription('')
     setExtraRequestKey(crypto.randomUUID())
   }, [bookingId, type])
 
@@ -210,6 +214,7 @@ export function HawalaPage() {
     setAdditions((saved?.additions ?? []).map((r, i) => ({...r,localId:i+1})))
     setNextAdditionId((saved?.additions?.length ?? 0)+1)
     setRemovedKeys(saved?.removedKeys ?? [])
+    setHawalaDescription(saved?.description ?? '')
   }, [bookingId, type, preview.dataUpdatedAt])
   const visibleLines = lines.filter((line) => !removedKeys.includes(line.key))
 
@@ -471,8 +476,8 @@ export function HawalaPage() {
         : shownName(line).trim().toLowerCase() === r.name?.trim().toLowerCase()))
 
   const saveDraftM = useMutation({
-    mutationFn: (state:{items:HawalaInputLine[];removed:string[]}) =>
-      hawalaService.saveDraft(bookingId,type,state.items,state.removed),
+    mutationFn: (state:{items:HawalaInputLine[];removed:string[];description?:string}) =>
+      hawalaService.saveDraft(bookingId,type,state.items,state.removed,state.description ?? hawalaDescription),
     onSuccess: async () => {
       await queryClient.invalidateQueries({queryKey:['hawala-preview',bookingId,type]})
       toast.success('Saved to this wedding Hawala draft. No stock deducted yet.')
@@ -557,7 +562,8 @@ export function HawalaPage() {
             ? { key: line.key, inventoryItemId: replacements[line.key] }
             : { key: line.key, name: replacements[line.key].trim(), unit: (freshReplacementUnits[line.key] ?? line.unit).trim() }
         ),
-        additions.map(({localId, ...row}) => row)
+        additions.map(({localId, ...row}) => row),
+        hawalaDescription
       )
     },
 
@@ -586,9 +592,10 @@ export function HawalaPage() {
   })
 
   const extraMutation = useMutation({
-    mutationFn: () => hawalaService.addExtra(bookingId,type,extraRequestKey,extraLines.map(({localId,...line}) => line)),
+    mutationFn: () => hawalaService.addExtra(bookingId,type,extraRequestKey,extraLines.map(({localId,...line}) => line),extraDescription),
     onSuccess: async () => {
       setExtraLines([])
+      setExtraDescription('')
       setExtraRequestKey(crypto.randomUUID())
       await Promise.all([
         queryClient.invalidateQueries({queryKey:['hawala-history',bookingId]}),
@@ -647,6 +654,7 @@ export function HawalaPage() {
           shift={booking.shift}
           guests={booking.guestCount}
           menuName={menu?.name ?? ''}
+          description={confirmed ? (confirmed.description ?? '') : hawalaDescription}
           confirmed={Boolean(confirmed)}
           confirmedAt={confirmed?.confirmed_at}
           lines={printLines}
@@ -942,6 +950,23 @@ export function HawalaPage() {
               </SectionCard>
             )}
 
+            <Card className="p-4 space-y-3">
+              <Field label="شرح حواله / Hawala Description">
+                <textarea className="input w-full min-h-24" rows={3} maxLength={2000}
+                  placeholder="توضیحات مربوط به این حواله را وارد کنید..."
+                  value={confirmed ? (confirmed.description ?? '') : hawalaDescription}
+                  disabled={Boolean(confirmed)}
+                  onChange={(e) => setHawalaDescription(e.target.value)} />
+              </Field>
+              {!confirmed && (
+                <Button variant="secondary" disabled={!bookingId || saveDraftM.isPending}
+                  loading={saveDraftM.isPending}
+                  onClick={() => saveDraftM.mutate({items:additions.map(({localId,...line})=>line),removed:removedKeys,description:hawalaDescription})}>
+                  Save Description / ذخیره شرح حواله
+                </Button>
+              )}
+            </Card>
+
             {/* HAWALA PREVIEW: read-only quantities calculated by Laravel;
                 editable prices only for unconfirmed meat/vegetable lines. */}
             <SectionCard
@@ -1105,7 +1130,7 @@ export function HawalaPage() {
                                         onChange={(e) => {
                                           setReplacements((prev) => ({ ...prev, [line.key]: e.target.value }))
                                           // A substitute needs its own price; never carry over the old price.
-                                         
+                                          
                                             setPrices((prev) => {
                                               const next = { ...prev }
                                               delete next[line.key]
@@ -1316,6 +1341,11 @@ export function HawalaPage() {
             </SectionCard>
 
             <SectionCard title={`Extra ${typeLabel} / حواله اضافی`} subtitle="Issue additional ingredients repeatedly during the wedding. Every confirmation is saved separately.">
+              <Field label="شرح حواله اضافی / Extra Hawala Description">
+                <textarea className="input w-full min-h-20" rows={2} maxLength={2000}
+                  placeholder="توضیحات حواله اضافی..." value={extraDescription}
+                  onChange={(e) => setExtraDescription(e.target.value)} />
+              </Field>
               {newIngredientEditor(extraLines,true)}
               <div className="flex flex-wrap justify-between items-center gap-3 rounded-lg bg-slate-50 p-4">
                 <strong>Extra issue total: {money(extraCost)}</strong>
@@ -1371,6 +1401,7 @@ export function HawalaPage() {
                       >
                         <td className="td font-medium">
                           {h.type}
+                          {h.description && <span className="block text-xs text-muted whitespace-pre-wrap">{h.description}</span>}
                         </td>
                         <td className="td">{h.status}</td>
                         <td className="td">
