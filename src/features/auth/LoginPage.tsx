@@ -32,7 +32,10 @@ export function LoginPage() {
   const setSession = useAuth((s) => s.setSession)
   const [show, setShow] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
-  const { register, handleSubmit, setValue, formState: { errors, isSubmitting } } = useForm<Values>({ resolver: zodResolver(schema), defaultValues: { email: '', password: '' } })
+ const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Values>({
+  resolver: zodResolver(schema),
+  defaultValues: { email: '', password: '' },
+})
 
   const onSubmit = async (v: Values) => {
     setFormError(null)
