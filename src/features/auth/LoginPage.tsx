@@ -20,11 +20,7 @@ const schema = z.object({
 })
 type Values = z.infer<typeof schema>
 
-const demo = [
-  { labelKey: 'auth.demoAdmin', email: 'admin@hotelsaas.demo' },
-  { labelKey: 'auth.demoRoyal', email: 'owner@royal.demo' },
-  { labelKey: 'auth.demoKabul', email: 'owner@kabulgrand.demo' },
-]
+
 
 export function LoginPage() {
   const { t } = useTranslation()
@@ -94,13 +90,13 @@ export function LoginPage() {
           <div className="mt-8 rounded-lg border border-dashed border-line bg-white p-4">
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">{t('auth.demoTitle')}</p>
             <p className="mt-1 text-xs text-muted">{t('auth.demoNote')}</p>
-            <div className="mt-3 space-y-2">
+            {/* <div className="mt-3 space-y-2">
               {demo.map((d) => (
                 <button key={d.email} type="button" onClick={() => { setValue('email', d.email); setValue('password', 'Demo@123456') }} className="flex w-full items-center justify-between rounded-md border border-line px-3 py-2 text-sm hover:bg-slate-50">
                   <span className="font-medium">{t(d.labelKey)}</span><span className="ltr-isolate text-xs text-muted">{d.email}</span>
                 </button>
               ))}
-            </div>
+            </div> */}
           </div>
         </div>
       </div>
